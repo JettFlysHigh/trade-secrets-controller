@@ -1,0 +1,8 @@
+# Runtime data (kept in %LOCALAPPDATA%\TradeSecretsController by default; never commit it)
+config.json
+state.json
+*.log
+renderer-memory.csv
+*.bad
+*.tmp
+*.old

@@ -1,0 +1,19 @@
+{
+  "enabled": false,
+  "pausedUntil": null,
+  "overrideDate": null,
+  "exePath": "C:\\Path\\To\\Trade Secrets.exe",
+  "launchAtET": "09:10",
+  "lastLaunchAtET": "15:30",
+  "closeAfterMinutes": 10,
+  "closeGiveUpAtET": "19:00",
+  "maxLaunchesPerDay": 3,
+  "maxStartAttemptsPerDay": 3,
+  "memoryRestartDuringSession": false,
+  "memoryRestartLimitMB": 4000,
+  "extraHolidays": [],
+  "extraEarlyCloses": [],
+  "taskPath": "\\TradeSecretsController\\",
+  "taskName": "Trade Secrets scheduler",
+  "logFile": null
+}

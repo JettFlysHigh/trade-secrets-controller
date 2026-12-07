@@ -1,0 +1,124 @@
+# Trade Secrets Controller
+
+Automatic market-hours scheduling for the Trade Secrets trading bot on Windows. It starts
+the bot before the open, shuts it down once it's idle after the close, and stays out of the way when
+you take over.
+
+I'm a Trade Secrets user. I built this for myself after noticing that the app's memory kept growing
+the longer it ran, and because I wanted the bot running every trading morning without having to be
+at my PC. I'm sharing it in case it's useful to the developers or to other users.
+
+> **Unofficial.** This project isn't affiliated with or endorsed by the makers of Trade Secrets. It
+> contains no Trade Secrets code. It only presses the app's own buttons and reads its local status.
+
+| Before the open | Running | Paused after a manual stop |
+|---|---|---|
+| ![Control window before the open](screenshots/before-open.png) | ![Control window while the bot is running](screenshots/running.png) | ![Control window paused for the day](screenshots/paused.png) |
+
+<sub>Rendered from the real control window code with simulated data, so no real account or session
+appears. More: [Settings](screenshots/settings.png) · [Activity](screenshots/activity.png) ·
+[150 % scaling](screenshots/running@150.png).</sub>
+
+## Features
+
+- **Starts the bot on trading days** at 09:10 ET and confirms it's actually running, with up to two
+  retries five minutes apart.
+- **Shuts it down after the close** (16:10 ET, or 13:10 on early-close days), but only once the bot
+  isn't processing an alert or trade. If it's still busy at the cutoff (19:00 ET), it's left running
+  and you get a notification.
+- **NYSE calendar built in.** Weekends, holidays and early closes are handled, in Eastern Time from any
+  time zone, including daylight saving.
+- **You stay in charge.** Stop the bot yourself and automation pauses until the next trading day. An
+  app you opened by hand is never started or stopped during the session.
+- **Fails safe.** If the bot's status can't be read and verified, nothing gets stopped.
+- **A compact control window** with status, the next automatic action and a countdown, today's market
+  hours, memory use and recent activity. It also has Start, Stop, Pause and Settings.
+
+## The memory issue
+
+Left running for about 13 days, Trade Secrets' WebView2 process reached about **7 GB** on my PC.
+Over the last six days it grew by roughly **0.4–0.6 GB per day**. Restarting the app brought it back
+to **165 MB** and freed about 7 GB of RAM. Shutting down every evening keeps it from building up.
+
+- [Excessive WebView2 memory growth during extended uptime](docs/BUG_REPORT.md): measurements,
+  reproduction steps and evidence.
+- [Native automatic scheduling and bot lifecycle management](docs/NATIVE_SCHEDULING.md): the feature
+  I'd love to see built in, and how this controller works.
+
+## Install
+
+You need Windows 10 (version 2004 or later) or Windows 11, and Trade Secrets installed. Windows
+PowerShell 5.1 is built in. No administrator rights are needed.
+
+1. Download this repository and copy the `src` folder somewhere permanent, for example
+   `C:\Tools\TradeSecretsController`.
+2. In Windows PowerShell:
+
+   ```powershell
+   cd C:\Tools\TradeSecretsController
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -ExePath "C:\Path\To\Trade Secrets.exe"
+   ```
+
+   This adds a scheduled task (`\TradeSecretsController\Trade Secrets scheduler`, every 5 minutes while
+   you're signed in) and a **Trade Secrets Control** shortcut on the desktop. Running it again updates
+   the task and keeps your settings. Add `-PlanOnly` to preview without changing anything.
+3. Open **Trade Secrets Control** and click **Turn on**. Scheduling is off until you do.
+
+To uninstall, run `.\uninstall.ps1` from the same folder. It removes the task and shortcut and keeps
+your settings and log in `%LOCALAPPDATA%\TradeSecretsController`.
+
+## Using it
+
+- **Start bot / Stop bot** work any time. If the bot is busy when you click Stop, you're asked
+  before anything is interrupted. A manual stop pauses automatic scheduling until the next
+  trading day.
+- **Pause** stops automatic scheduling for 24 hours; **Resume** turns it back on.
+- **Settings** has the start time, latest automatic start, shutdown delay, shutdown attempt cutoff, and
+  the optional memory-triggered restart (off by default). All times are Eastern.
+- **Activity** lists what happened recently. **Details** shows technical information for
+  troubleshooting.
+
+Advanced options (retry limits, extra holidays) live in `config.json` in the data folder; see
+[`src/config.example.json`](src/config.example.json).
+
+## Safety and limitations
+
+- It never changes Trade Secrets' files, settings or strategies, and never reads the bot's log messages,
+  which can contain account details. It only uses the `started` and `current_action` status fields.
+- "Idle" means the bot reports it's waiting for alerts. Before stopping, the controller checks this
+  twice, 2 seconds apart. An alert arriving in the second between that check and the Stop press can't
+  be detected from outside the app.
+- It drives the app's window through Windows UI Automation. If a future Trade Secrets update renames
+  the Start or Stop buttons or changes the status endpoint, the controller will stop acting rather than
+  guess. You'll see "Status unavailable" or a failed start in Activity.
+- The scheduled task only runs while you're signed in to Windows, because the bot is a desktop app.
+- Automatic start and shutdown with this version haven't yet been observed over a full trading day.
+  The button handling was tested live with an earlier version.
+
+## For developers
+
+| | |
+|---|---|
+| [`src/ts-common.ps1`](src/ts-common.ps1) | Scheduling logic, calendar, status checks and UI Automation |
+| [`src/ts-scheduler.ps1`](src/ts-scheduler.ps1) | What the scheduled task runs; `-DryRun` shows the next decision without acting |
+| [`src/TradeSecretsControl.ps1`](src/TradeSecretsControl.ps1) | The control window (WPF, built into Windows) |
+| [`tests/run-tests.ps1`](tests/run-tests.ps1) | 60+ tests against a mocked bot, clock and status; no real app, brokerage or network |
+| [`tools/measure-renderer.ps1`](tools/measure-renderer.ps1) | Read-only memory logger for reproducing the leak |
+| [`tools/render-screenshots.ps1`](tools/render-screenshots.ps1) | Regenerates the screenshots and checks for clipped text at 100/125/150 % |
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1
+```
+
+GitHub Actions runs the tests on every push. Measured on my PC, the control window uses about 190 MB
+of RAM while open. Each 5-minute scheduler run takes under a second and then exits.
+
+## How this was made
+
+I designed and tested this with a lot of help from an AI coding assistant (Claude), which wrote much
+of the code and documentation under my direction. The measurements come from my own PC.
+
+## License
+
+[MIT](LICENSE). Use, change or adapt any of it however you like. "Trade Secrets" is a third-party
+product and belongs to its owners.

@@ -1,0 +1,800 @@
+﻿# Trade Secrets Controller - shared library (dot-sourced by ts-scheduler.ps1, TradeSecretsControl.ps1 and the tests).
+#
+# How it talks to Trade Secrets (nothing else):
+#   - the app's own window: UI Automation presses the buttons named "Start", "Stop" and "Close window";
+#   - its local status endpoint http://127.0.0.1:5671/api/status, fields `started` and `current_action` only.
+#     Other fields (the app's log messages) can contain account details and are never read, stored or logged;
+#   - the timestamps (never the contents) of files in its crash-log folder;
+#   - standard Windows process information (process tree, private memory).
+# It never changes the app's files, settings or strategies.
+#
+# Safety rules enforced here:
+#   - Nothing is stopped, closed or restarted automatically unless a valid status from the bot's own process
+#     positively confirms it is safe (started=false, or the idle action read twice in a row).
+#   - Every real side effect goes through a small set of functions that refuse to run when TSC_TEST_MODE=1,
+#     so tests can only ever touch mocks.
+#   - One operation lock (per data folder) serialises scheduler ticks and manual actions; config and state
+#     files are written atomically under a file lock.
+$ErrorActionPreference = 'Stop'
+$script:TsVersion = '2.0.0'
+
+# ---------- data folder ----------
+# 1. TSC_DATA_DIR (tests, custom setups)  2. "portable" mode: a config.json next to these scripts
+# 3. %LOCALAPPDATA%\TradeSecretsController
+$script:TsRoot = if ($env:TSC_DATA_DIR) { $env:TSC_DATA_DIR }
+  elseif (Test-Path (Join-Path $PSScriptRoot 'config.json')) { $PSScriptRoot }
+  else { Join-Path $env:LOCALAPPDATA 'TradeSecretsController' }
+if (-not (Test-Path $TsRoot)) { New-Item -ItemType Directory -Path $TsRoot | Out-Null }
+$script:TsConfigFile = Join-Path $TsRoot 'config.json'
+$script:TsStateFile = Join-Path $TsRoot 'state.json'
+$script:TsStatusUrl = 'http://127.0.0.1:5671/api/status'
+$script:TsStatusPort = 5671
+$script:TsIdleAction = 'Waiting for Monitor Alerts'
+$script:TsTestMode = $env:TSC_TEST_MODE -eq '1'
+$script:TsLockPrefix = 'Local\TradeSecretsController-' + ([BitConverter]::ToString(
+  [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($TsRoot.ToLowerInvariant().TrimEnd('\')))) -replace '-', '').Substring(0, 12)
+
+function Assert-TsLive([string]$what) {
+  if ($TsTestMode) { throw "blocked in test mode: $what (mock this function)" }
+}
+
+# ---------- locks and files ----------
+function Enter-TsLock([string]$Name, [int]$WaitMs = 0) {
+  # Named mutex, scoped to the data folder. Returns the mutex, or $null if someone else holds it.
+  $m = New-Object System.Threading.Mutex($false, "$TsLockPrefix-$Name")
+  try { if ($m.WaitOne($WaitMs)) { return $m } } catch [System.Threading.AbandonedMutexException] { return $m }
+  $m.Dispose(); $null
+}
+function Exit-TsLock($m) { if ($m) { try { $m.ReleaseMutex() } catch { }; $m.Dispose() } }
+
+function Read-TsJson([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path)) { return $null }
+  for ($i = 1; ; $i++) {
+    try {
+      $t = [IO.File]::ReadAllText($Path)
+      if (-not $t.Trim()) { return $null }
+      return ($t | ConvertFrom-Json)
+    } catch { if ($i -ge 3) { throw "unreadable JSON in ${Path}: $($_.Exception.Message)" }; Start-Sleep -Milliseconds 150 }
+  }
+}
+function Write-TsJson([string]$Path, $Object) {
+  # Write to a temp file, then swap it in, so readers never see a half-written file.
+  $tmp = "$Path.$PID.tmp"
+  [IO.File]::WriteAllText($tmp, ($Object | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
+  for ($i = 1; ; $i++) {
+    try {
+      if (Test-Path -LiteralPath $Path) { [IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [IO.File]::Move($tmp, $Path) }
+      return
+    } catch { if ($i -ge 10) { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue; throw }; Start-Sleep -Milliseconds 100 }
+  }
+}
+
+# ---------- config ----------
+$script:TsConfigDefaults = [ordered]@{
+  enabled                    = $false     # automatic scheduling on/off
+  pausedUntil                = $null      # ET time 'yyyy-MM-ddTHH:mm:ss'; automation does nothing until then
+  overrideDate               = $null      # ET date 'yyyy-MM-dd': you stopped the bot that day; it stays off until the next day
+  exePath                    = $null      # full path of Trade Secrets.exe; detected from the running app if empty
+  launchAtET                 = '09:10'    # automatic launch + Start (the scheduler runs every 5 minutes on the :00/:05 grid)
+  lastLaunchAtET             = '15:30'    # no automatic (re)launch after this (30 min before an early close at the latest)
+  closeAfterMinutes          = 10         # stop and close this long after the session ends (16:10 / 13:10 ET), only when idle
+  closeGiveUpAtET            = '19:00'    # stop waiting for idle after this and notify
+  maxLaunchesPerDay          = 3          # app launches per day (crash recovery included)
+  maxStartAttemptsPerDay     = 3          # automatic start attempts per day (09:10, 09:15, 09:20 by default)
+  memoryRestartDuringSession = $false     # restart during market hours when the renderer is too large (off: the daily close handles the leak)
+  memoryRestartLimitMB       = 4000
+  extraHolidays              = @()        # 'yyyy-MM-dd' NYSE closures the built-in rules miss
+  extraEarlyCloses           = @()        # 'yyyy-MM-dd' 13:00 ET closes the built-in rules miss
+  taskPath                   = '\TradeSecretsController\'
+  taskName                   = 'Trade Secrets scheduler'
+  logFile                    = $null      # default: controller.log in the data folder
+}
+function ConvertTo-TsConfig($j) {
+  $d = [ordered]@{}; foreach ($k in $TsConfigDefaults.Keys) { $d[$k] = $TsConfigDefaults[$k] }
+  if ($j) {
+    foreach ($p in $j.psobject.Properties) { $d[$p.Name] = $p.Value }
+    if ($null -ne $j.renderLimitMB -and $null -eq $j.memoryRestartLimitMB) { $d.memoryRestartLimitMB = $j.renderLimitMB }   # 1.x name
+    $d.Remove('renderLimitMB')
+  }
+  $d.extraHolidays = @($d.extraHolidays | Where-Object { $_ }); $d.extraEarlyCloses = @($d.extraEarlyCloses | Where-Object { $_ })
+  [pscustomobject]$d
+}
+function Test-TsConfig($c) {
+  # Returns a list of problems (empty = valid).
+  $p = @()
+  # Messages name the setting as the control window shows it, with the config.json key in brackets.
+  $name = @{ launchAtET = 'Automatic start time'; lastLaunchAtET = 'Latest automatic start'; closeGiveUpAtET = 'Shutdown attempt cutoff'
+    closeAfterMinutes = 'Shutdown delay'; maxLaunchesPerDay = 'Daily launch limit'; maxStartAttemptsPerDay = 'Daily start attempt limit'
+    memoryRestartLimitMB = 'Memory restart limit'; enabled = 'Automatic scheduling'; memoryRestartDuringSession = 'Memory-triggered restarts' }
+  $n = { param($k) "$($name[$k]) [$k]" }
+  foreach ($k in 'launchAtET', 'lastLaunchAtET', 'closeGiveUpAtET') { if ("$($c.$k)" -notmatch '^([01]\d|2[0-3]):[0-5]\d$') { $p += "$(& $n $k) must be a 24-hour time like 09:10" } }
+  foreach ($k in 'closeAfterMinutes', 'maxLaunchesPerDay', 'maxStartAttemptsPerDay', 'memoryRestartLimitMB') {
+    $v = 0; if (-not [int]::TryParse("$($c.$k)", [ref]$v) -or $v -lt 0) { $p += "$(& $n $k) must be a whole number" }
+  }
+  if ($p.Count -eq 0) {
+    if ([int]$c.maxLaunchesPerDay -gt 10 -or [int]$c.maxStartAttemptsPerDay -gt 10) { $p += 'The daily launch and start attempt limits must be 10 or less' }
+    if ([int]$c.closeAfterMinutes -gt 180) { $p += "$(& $n 'closeAfterMinutes') must be 180 minutes or less" }
+    if ($c.launchAtET -ge $c.lastLaunchAtET) { $p += 'The automatic start time must be before the latest automatic start' }
+  }
+  foreach ($k in 'enabled', 'memoryRestartDuringSession') { if ($c.$k -isnot [bool]) { $p += "$(& $n $k) must be true or false" } }
+  foreach ($d in @($c.extraHolidays) + @($c.extraEarlyCloses)) { if ("$d" -notmatch '^\d{4}-\d{2}-\d{2}$') { $p += "'$d' isn't a yyyy-MM-dd date" } }
+  $p
+}
+function Get-TsConfig { ConvertTo-TsConfig (Read-TsJson $TsConfigFile) }   # throws if the file is corrupt
+function Update-TsConfig([scriptblock]$Change) {
+  # Read-modify-write under the file lock, so the scheduler and the control window never lose each other's changes.
+  $l = Enter-TsLock 'files' 5000; if (-not $l) { throw 'settings are busy; try again' }
+  try {
+    $c = Get-TsConfig; & $Change $c
+    $problems = @(Test-TsConfig $c); if ($problems) { throw "invalid settings: $($problems -join '; ')" }
+    Write-TsJson $TsConfigFile $c; $c
+  } finally { Exit-TsLock $l }
+}
+function Get-TsLogFile { try { $c = Get-TsConfig; if ($c.logFile) { return $c.logFile } } catch { }; Join-Path $TsRoot 'controller.log' }
+
+# ---------- state ----------
+function New-TsState {
+  [ordered]@{ day = $null; launches = 0; startAttempts = 0; launchedAt = $null; ownedPid = $null; startedByScheduler = $false
+    closedToday = $false; sessionEndPids = $null; notified = @(); busy = $null; lastRun = $null; lastResult = 'never run'
+    last = $null; history = @() }
+}
+function Get-TsState([switch]$ReadOnly) {
+  $d = New-TsState
+  try { $j = Read-TsJson $TsStateFile } catch {
+    if (-not $ReadOnly) {
+      Copy-Item -LiteralPath $TsStateFile "$TsStateFile.bad" -Force -ErrorAction SilentlyContinue
+      Write-TsLog 'WARN state file unreadable; starting fresh (copy kept as state.json.bad)'
+    }
+    $j = $null
+  }
+  if ($j) { foreach ($p in $j.psobject.Properties) { if ($d.Contains($p.Name)) { $d[$p.Name] = $p.Value } } }
+  $d.notified = @($d.notified | Where-Object { $_ }); $d.history = @($d.history | Where-Object { $_ })
+  if ($null -ne $d.sessionEndPids) { $d.sessionEndPids = @($d.sessionEndPids | ForEach-Object { [int]$_ }) }
+  [pscustomobject]$d
+}
+function Save-TsState($s) {
+  $l = Enter-TsLock 'files' 5000; if (-not $l) { throw 'state is busy' }
+  try { Write-TsJson $TsStateFile $s } finally { Exit-TsLock $l }
+}
+function Write-TsLog([string]$m) {
+  $f = Get-TsLogFile
+  try {
+    if ((Test-Path $f) -and (Get-Item $f).Length -gt 2MB) { Move-Item $f "$f.old" -Force }
+    ('{0} {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $m) | Out-File -Append -Encoding utf8 $f
+  } catch { }
+}
+function Add-TsActivity($s, [ValidateSet('ok', 'warn', 'fail', 'info')][string]$Outcome, [string]$Text) {
+  # User-facing history (the control window's "Last activity" and "Activity"); the log keeps the technical detail.
+  $e = [pscustomobject]@{ at = (Get-TsNowET).ToString('s'); outcome = $Outcome; text = $Text }
+  $s.last = $e; $s.history = @(@($e) + @($s.history) | Select-Object -First 30)
+}
+function Add-TsActivityOnce($s, [string]$Key, [string]$Outcome, [string]$Text) {
+  if (@($s.notified) -contains "a:$Key") { return }
+  $s.notified = @(@($s.notified) + "a:$Key"); Add-TsActivity $s $Outcome $Text
+}
+function Test-TsBusyMarker($s) {
+  # True while a start/stop operation by a live process is in progress.
+  $b = $s.busy; if (-not $b -or -not $b.pid) { return $false }
+  [bool](Get-Process -Id ([int]$b.pid) -ErrorAction SilentlyContinue)
+}
+
+# ---------- Eastern Time and the NYSE calendar ----------
+$script:TsEt = [TimeZoneInfo]::FindSystemTimeZoneById('Eastern Standard Time')   # handles EST/EDT automatically
+function Get-TsNowET { [TimeZoneInfo]::ConvertTime([DateTimeOffset]::Now, $TsEt).DateTime }
+function ConvertTo-TsLocal([datetime]$et) { [TimeZoneInfo]::ConvertTime([DateTime]::SpecifyKind($et, 'Unspecified'), $TsEt, [TimeZoneInfo]::Local) }
+function ConvertTo-TsET([datetime]$local) { [TimeZoneInfo]::ConvertTime([DateTime]::SpecifyKind($local, 'Local'), $TsEt) }
+function Get-TsNthWeekday([int]$y, [int]$m, [DayOfWeek]$dow, [int]$n) {
+  if ($n -gt 0) { $d = Get-Date -Year $y -Month $m -Day 1; while ($d.DayOfWeek -ne $dow) { $d = $d.AddDays(1) }; return $d.Date.AddDays(7 * ($n - 1)) }
+  $d = (Get-Date -Year $y -Month $m -Day 1).AddMonths(1).AddDays(-1); while ($d.DayOfWeek -ne $dow) { $d = $d.AddDays(-1) }; $d.Date
+}
+function Get-TsObserved([datetime]$d, [switch]$NoSaturdayShift) {
+  if ($d.DayOfWeek -eq 'Sunday') { return $d.AddDays(1) }
+  if ($d.DayOfWeek -eq 'Saturday') { if ($NoSaturdayShift) { return $null }; return $d.AddDays(-1) }
+  $d
+}
+function Get-TsEaster([int]$y) {   # anonymous Gregorian algorithm
+  $a = $y % 19; $b = [math]::Floor($y / 100); $c = $y % 100; $d = [math]::Floor($b / 4); $e = $b % 4
+  $f = [math]::Floor(($b + 8) / 25); $g = [math]::Floor(($b - $f + 1) / 3); $h = (19 * $a + $b - $d - $g + 15) % 30
+  $i = [math]::Floor($c / 4); $k = $c % 4; $l = (32 + 2 * $e + 2 * $i - $h - $k) % 7; $m = [math]::Floor(($a + 11 * $h + 22 * $l) / 451)
+  $month = [math]::Floor(($h + $l - 7 * $m + 114) / 31); $day = (($h + $l - 7 * $m + 114) % 31) + 1
+  (Get-Date -Year $y -Month $month -Day $day).Date
+}
+function Get-TsHolidayTable([int]$y) {
+  # NYSE full-day closures: ordered dictionary 'yyyy-MM-dd' -> name.
+  $t = [ordered]@{}
+  $add = { param($d, $n) if ($d) { $t[$d.ToString('yyyy-MM-dd')] = $n } }
+  & $add (Get-TsObserved (Get-Date -Year $y -Month 1 -Day 1).Date -NoSaturdayShift) "New Year's Day"   # NYSE does not move a Saturday New Year into December
+  & $add (Get-TsNthWeekday $y 1 Monday 3) 'Martin Luther King Jr. Day'
+  & $add (Get-TsNthWeekday $y 2 Monday 3) "Washington's Birthday"
+  & $add ((Get-TsEaster $y).AddDays(-2)) 'Good Friday'
+  & $add (Get-TsNthWeekday $y 5 Monday -1) 'Memorial Day'
+  & $add (Get-TsObserved (Get-Date -Year $y -Month 6 -Day 19).Date) 'Juneteenth'
+  & $add (Get-TsObserved (Get-Date -Year $y -Month 7 -Day 4).Date) 'Independence Day'
+  & $add (Get-TsNthWeekday $y 9 Monday 1) 'Labor Day'
+  & $add (Get-TsNthWeekday $y 11 Thursday 4) 'Thanksgiving Day'
+  & $add (Get-TsObserved (Get-Date -Year $y -Month 12 -Day 25).Date) 'Christmas Day'
+  $t
+}
+function Get-TsHolidays([int]$y) { @((Get-TsHolidayTable $y).Keys) }
+function Get-TsSession([datetime]$dayET, $Config) {
+  # $null on a non-trading day, else @{ Open; Close; Early } in ET.
+  $d = $dayET.Date; $c = if ($Config) { $Config } else { Get-TsConfig }
+  if ($d.DayOfWeek -in 'Saturday', 'Sunday') { return $null }
+  $key = $d.ToString('yyyy-MM-dd')
+  if ((Get-TsHolidayTable $d.Year).Contains($key) -or @($c.extraHolidays) -contains $key) { return $null }
+  $early = @($c.extraEarlyCloses) -contains $key
+  $jul3 = (Get-Date -Year $d.Year -Month 7 -Day 3).Date
+  if ($d -eq $jul3 -and $jul3.DayOfWeek -notin 'Saturday', 'Sunday', 'Friday') { $early = $true }   # Jul 3 (Mon-Thu) closes at 13:00
+  if ($d -eq (Get-TsNthWeekday $d.Year 11 Thursday 4).AddDays(1)) { $early = $true }              # day after Thanksgiving
+  if ($d.Month -eq 12 -and $d.Day -eq 24) { $early = $true }                                         # Christmas Eve (weekday)
+  @{ Open = $d.AddHours(9.5); Close = $(if ($early) { $d.AddHours(13) } else { $d.AddHours(16) }); Early = $early }
+}
+function Get-TsClosedReason([datetime]$dayET, $Config) {
+  $d = $dayET.Date
+  if ($d.DayOfWeek -in 'Saturday', 'Sunday') { return 'Weekend' }
+  $key = $d.ToString('yyyy-MM-dd'); $h = Get-TsHolidayTable $d.Year
+  if ($h.Contains($key)) { return $h[$key] }
+  if (@($Config.extraHolidays) -contains $key) { return 'Market holiday' }
+  $null
+}
+function ConvertTo-TsTime([datetime]$day, [string]$hhmm) { $p = $hhmm.Split(':'); $day.Date.AddHours([int]$p[0]).AddMinutes([int]$p[1]) }
+function Get-TsSchedule([datetime]$dayET, $c) {
+  # The day's automation times (ET), or $null on a non-trading day.
+  $ses = Get-TsSession $dayET $c; if (-not $ses) { return $null }
+  $last = ConvertTo-TsTime $dayET $c.lastLaunchAtET
+  if ($last -gt $ses.Close.AddMinutes(-30)) { $last = $ses.Close.AddMinutes(-30) }
+  @{ Session = $ses; Launch = (ConvertTo-TsTime $dayET $c.launchAtET); LastLaunch = $last
+     CloseAt = $ses.Close.AddMinutes([int]$c.closeAfterMinutes); GiveUp = (ConvertTo-TsTime $dayET $c.closeGiveUpAtET) }
+}
+
+# ---------- side-effect and system primitives (each one is mocked in tests) ----------
+function Start-TsSleep([int]$Seconds) { Start-Sleep -Seconds $Seconds }
+function Get-TsBotProcesses {
+  # All 'Trade Secrets' processes: @{ Id; Path; HasWindow; Handle }.
+  @(Get-Process -Name 'Trade Secrets' -ErrorAction SilentlyContinue | ForEach-Object {
+    [pscustomobject]@{ Id = $_.Id; Path = $_.Path; HasWindow = ($_.MainWindowHandle -ne [IntPtr]::Zero); Handle = $_.MainWindowHandle } })
+}
+function Get-TsProcessTable {
+  @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine | ForEach-Object {
+    [pscustomobject]@{ Id = [int]$_.ProcessId; ParentId = [int]$_.ParentProcessId; Name = $_.Name; CommandLine = $_.CommandLine } })
+}
+function Get-TsStatusRaw { Invoke-RestMethod -Uri $TsStatusUrl -TimeoutSec 5 }   # throws when unavailable
+function Get-TsStatusOwnerPid {
+  $l = @(Get-NetTCPConnection -LocalPort $TsStatusPort -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+  if ($l.Count -ne 1) { return $null }; [int]$l[0]
+}
+function Get-TsCrashLogTimes { @(Get-ChildItem "$env:APPDATA\Trade Secrets\logs\crash_logs" -File -ErrorAction SilentlyContinue | ForEach-Object LastWriteTime) }
+function Get-TsBootTimeET { ConvertTo-TsET (Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime).LastBootUpTime }
+function Invoke-TsLaunch([string]$Exe) { Assert-TsLive 'launch'; Start-Process -FilePath $Exe -WorkingDirectory (Split-Path $Exe) }
+function Send-TsToast([string]$Title, [string]$Body) {
+  Assert-TsLive 'toast'
+  try {
+    [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+    $esc = { param($s) [Security.SecurityElement]::Escape($s) }
+    $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$(& $esc $Title)</text><text>$(& $esc $Body)</text></binding></visual></toast>")
+    $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+  } catch { }
+}
+
+$script:TsUiaLoaded = $false
+function Initialize-TsUia {
+  if ($TsUiaLoaded) { return }
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  if (-not ('TsWin' -as [type])) {
+    Add-Type @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class TsWin {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  public static List<IntPtr> Find(IntPtr parent, string cls) {
+    var r = new List<IntPtr>();
+    EnumProc cb = (h, l) => { var sb = new StringBuilder(256); GetClassName(h, sb, 256); if (sb.ToString() == cls) r.Add(h); return true; };
+    EnumChildWindows(parent, cb, IntPtr.Zero); GC.KeepAlive(cb);
+    return r;
+  }
+}
+'@
+  }
+  $script:TsUiaLoaded = $true
+}
+function Find-TsButton([IntPtr]$Handle, [string]$Name) {
+  Initialize-TsUia
+  $cond = New-Object Windows.Automation.AndCondition(
+    (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)),
+    (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Name)))
+  foreach ($h in [TsWin]::Find($Handle, 'Chrome_RenderWidgetHostHWND')) {
+    $b = [Windows.Automation.AutomationElement]::FromHandle($h).FindFirst('Descendants', $cond); if ($b) { return $b }
+  }
+  $null
+}
+function Test-TsButton([string]$Name) {
+  # Is the named button present in the (single) bot window? Read-only.
+  $w = @(Get-TsBotProcesses | Where-Object HasWindow); if ($w.Count -ne 1) { return $false }
+  Initialize-TsUia
+  if ([TsWin]::IsIconic($w[0].Handle)) { return $true }   # a minimized WebView2 hides its controls; Invoke-TsButton restores it first
+  [bool](Find-TsButton $w[0].Handle $Name)
+}
+function Invoke-TsButton([string]$Name) {
+  # Presses a button in the bot window. A minimized WebView2 hides its controls, so restore it without activation
+  # (no focus steal), press, then re-minimize. Returns $true when the button was found and invoked.
+  Assert-TsLive "press $Name"
+  $w = @(Get-TsBotProcesses | Where-Object HasWindow); if ($w.Count -ne 1) { return $false }
+  Initialize-TsUia; $h = $w[0].Handle; $wasMin = [TsWin]::IsIconic($h)
+  if ($wasMin) { [void][TsWin]::ShowWindow($h, 4) }   # SW_SHOWNOACTIVATE
+  try {
+    $b = Wait-TsCondition { Find-TsButton $h $Name } 15
+    if (-not $b) { return $false }
+    $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Seconds 1; $true
+  } finally { if ($wasMin) { [void][TsWin]::ShowWindow($h, 7) } }   # SW_SHOWMINNOACTIVE
+}
+function Close-TsWindow {
+  # Fallback when the app has no "Close window" button: the standard window Close.
+  Assert-TsLive 'close window'
+  $w = @(Get-TsBotProcesses | Where-Object HasWindow); if ($w.Count -ne 1) { return $false }
+  Initialize-TsUia
+  [Windows.Automation.AutomationElement]::FromHandle($w[0].Handle).GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); $true
+}
+
+# ---------- reading the bot ----------
+function Wait-TsCondition([scriptblock]$Test, [int]$Seconds) {
+  # Polls every 2 s. Counts slept seconds (not wall time) so tests with a mocked sleep stay deterministic.
+  for ($waited = 0; $waited -lt $Seconds; $waited += 2) { $r = & $Test; if ($r) { return $r }; Start-TsSleep 2 }
+  & $Test
+}
+function Get-TsBotTree {
+  # Ids of the bot processes and all their descendants.
+  $ids = New-Object System.Collections.Generic.HashSet[int]
+  $bot = @(Get-TsBotProcesses | ForEach-Object Id); if (-not $bot) { return , $ids }
+  $bot | ForEach-Object { [void]$ids.Add([int]$_) }
+  $all = Get-TsProcessTable
+  do { $added = $false; foreach ($p in $all) { if ($ids.Contains($p.ParentId) -and $ids.Add($p.Id)) { $added = $true } } } while ($added)
+  , $ids
+}
+function Get-TsStatus {
+  # Validated status. Valid only when the endpoint answers with the expected field types AND the listening process
+  # belongs to the running bot (so a stale or foreign listener can never be mistaken for "idle").
+  $bad = { param($why) [pscustomobject]@{ Valid = $false; Reason = $why; Started = $null; Action = $null; Idle = $false } }
+  try { $raw = Get-TsStatusRaw } catch { return (& $bad 'unavailable') }
+  if ($null -eq $raw -or $raw -is [string] -or $raw -is [array]) { return (& $bad 'malformed') }
+  $names = @($raw.psobject.Properties | ForEach-Object Name)
+  if ($names -notcontains 'started' -or $raw.started -isnot [bool]) { return (& $bad 'malformed') }
+  $act = $raw.current_action
+  if ($null -ne $act -and $act -isnot [string]) { return (& $bad 'malformed') }
+  $owner = Get-TsStatusOwnerPid; $tree = Get-TsBotTree
+  if (-not $owner -or -not $tree.Contains([int]$owner)) { return (& $bad 'not-owned') }
+  $act = "$act"
+  [pscustomobject]@{ Valid = $true; Reason = $null; Started = [bool]$raw.started; Action = $act; Idle = ($act -eq $TsIdleAction) }
+}
+function Get-TsReasonText([string]$Reason) {
+  switch ($Reason) { 'malformed' { 'unexpected response' } 'not-owned' { 'answered by another program' } default { 'no response' } }
+}
+function Get-TsRenderer {
+  # The bot's WebView2 renderer: msedgewebview2.exe descended from the bot whose command line says --type=renderer
+  # (the browser, GPU and utility processes are excluded). Largest renderer @{ Id; PrivateMB; WorkingSetMB; Count } or $null.
+  $tree = Get-TsBotTree; if ($tree.Count -eq 0) { return $null }
+  $r = @(Get-TsProcessTable | Where-Object { $_.Name -eq 'msedgewebview2.exe' -and $tree.Contains($_.Id) -and $_.CommandLine -match '--type=renderer(\s|$)' })
+  $best = $null
+  foreach ($p in $r) {
+    $g = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+    if ($g -and (-not $best -or $g.PrivateMemorySize64 -gt $best.Bytes)) { $best = @{ Id = $p.Id; Bytes = $g.PrivateMemorySize64; Ws = $g.WorkingSet64 } }
+  }
+  if (-not $best) { return $null }
+  [pscustomobject]@{ Id = $best.Id; PrivateMB = [int]($best.Bytes / 1MB); WorkingSetMB = [int]($best.Ws / 1MB); Count = $r.Count }
+}
+
+# ---------- operations ----------
+function New-TsResult([bool]$Ok, [string]$Code, [string]$Message) {
+  [pscustomobject]@{ Ok = $Ok; Code = $Code; Message = $Message; Launched = $false; Pressed = $false; Pid = $null }
+}
+function Start-TsBot([switch]$AllowLaunch, [switch]$AllowPress) {
+  # Launches the bot if needed (when allowed), then presses Start (when allowed) and verifies started=true.
+  $procs = @(Get-TsBotProcesses)
+  if (@($procs | Where-Object HasWindow).Count -gt 1) { return (New-TsResult $false 'multiple-windows' 'more than one Trade Secrets window is open') }
+  $r = New-TsResult $false '' ''
+  if (-not $procs) {
+    if (-not $AllowLaunch) { $r.Code = 'launch-limit'; $r.Message = 'the daily limit for opening Trade Secrets was reached'; return $r }
+    $c = Get-TsConfig
+    if (-not $c.exePath -or -not (Test-Path -LiteralPath $c.exePath)) { $r.Code = 'exe-missing'; $r.Message = "Trade Secrets.exe was not found (run install.ps1 with -ExePath)"; return $r }
+    Invoke-TsLaunch $c.exePath; $r.Launched = $true
+    if (-not (Wait-TsCondition { (Get-TsStatus).Valid } 120)) { $r.Code = 'no-status'; $r.Message = "Trade Secrets opened, but its status didn't respond within 2 minutes"; return $r }
+    if (-not (Wait-TsCondition { (Test-TsButton 'Start') -or (Test-TsButton 'Stop') } 60)) { $r.Code = 'no-controls'; $r.Message = "Trade Secrets opened, but its Start button never appeared"; return $r }
+  } else {
+    # Remember where the app lives the first time it is seen running.
+    $p = $procs | Where-Object Path | Select-Object -First 1
+    if ($p) { try { [void](Update-TsConfig { param($x) if (-not $x.exePath) { $x.exePath = $p.Path } }) } catch { } }
+  }
+  $r.Pid = (@(Get-TsBotProcesses | Where-Object HasWindow) | Select-Object -First 1).Id
+  $st = Get-TsStatus
+  if (-not $st.Valid) { $r.Code = 'status'; $r.Message = "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason))"; return $r }
+  if ($st.Started) { $r.Ok = $true; $r.Code = 'already'; $r.Message = 'the bot was already running'; return $r }
+  if (-not $AllowPress) { $r.Code = 'start-limit'; $r.Message = 'the daily limit of start attempts was reached'; return $r }
+  $r.Pressed = $true
+  if (-not (Invoke-TsButton 'Start')) { $r.Code = 'no-start-button'; $r.Message = "the Start button wasn't found"; return $r }
+  if (Wait-TsCondition { $s = Get-TsStatus; $s.Valid -and $s.Started } 30) { $r.Ok = $true; $r.Code = 'started'; $r.Message = 'started (verified)'; return $r }
+  $r.Code = 'not-started'; $r.Message = 'Start was pressed, but the bot never reported started'; $r
+}
+function Stop-TsBot([switch]$Close, [switch]$Force) {
+  # Stops (and optionally closes) the bot, only on positively verified status:
+  #   - status must be valid, from the bot's own process (else nothing happens);
+  #   - without -Force the bot must report the idle action in two reads 2 s apart, immediately before Stop is pressed;
+  #   - the window is closed only after a valid status reports started=false.
+  # Limitation of external automation: an alert arriving in the ~1 s between the last idle read and the button press
+  # cannot be detected from outside the app. Only the app itself can make Stop fully atomic.
+  $st = Get-TsStatus
+  if (-not $st.Valid) { return (New-TsResult $false 'status-unavailable' "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason)), so nothing was stopped") }
+  if (@(Get-TsBotProcesses | Where-Object HasWindow).Count -gt 1) { return (New-TsResult $false 'multiple-windows' 'more than one Trade Secrets window is open') }
+  if ($st.Started) {
+    if (-not $Force) {
+      if (-not $st.Idle) { return (New-TsResult $false 'busy' "busy: $($st.Action)") }
+      Start-TsSleep 2
+      $st = Get-TsStatus
+      if (-not $st.Valid) { return (New-TsResult $false 'status-unavailable' "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason)), so nothing was stopped") }
+      if ($st.Started -and -not $st.Idle) { return (New-TsResult $false 'busy' "busy: $($st.Action)") }
+    }
+    if ($st.Started) {
+      $r = New-TsResult $false '' ''; $r.Pressed = $true
+      if (-not (Invoke-TsButton 'Stop')) { $r.Code = 'no-stop-button'; $r.Message = "the Stop button wasn't found"; return $r }
+      if (-not (Wait-TsCondition { $s = Get-TsStatus; $s.Valid -and -not $s.Started } 60)) { $r.Code = 'still-started'; $r.Message = 'Stop was pressed, but the bot still reports it is running'; return $r }
+    }
+  }
+  if (-not $Close) { return (New-TsResult $true 'stopped' 'stopped (verified)') }
+  if (-not @(Get-TsBotProcesses)) { return (New-TsResult $true 'not-running' 'not running') }
+  $st = Get-TsStatus
+  if (-not $st.Valid -or $st.Started) { return (New-TsResult $false 'not-confirmed' "couldn't confirm the bot had stopped, so Trade Secrets was left open") }
+  if (-not (Invoke-TsButton 'Close window')) { [void](Close-TsWindow) }
+  if (Wait-TsCondition { -not @(Get-TsBotProcesses) } 90) { return (New-TsResult $true 'closed' 'stopped and closed (verified)') }
+  New-TsResult $false 'still-open' "Trade Secrets didn't close within 90 seconds"
+}
+
+# ---------- scheduler ----------
+function Send-TsNotifyOnce($s, [string]$Key, [string]$Title, [string]$Body, [switch]$DryRun) {
+  if ($DryRun -or @($s.notified) -contains $Key) { return }
+  $s.notified = @(@($s.notified) + $Key); Write-TsLog "NOTIFY $Title - $Body"; Send-TsToast "Trade Secrets: $Title" $Body
+}
+function Set-TsBusy($s, [string]$Kind) {
+  $s.busy = if ($Kind) { [pscustomobject]@{ kind = $Kind; since = (Get-TsNowET).ToString('s'); pid = $PID } } else { $null }
+  Save-TsState $s
+}
+function Reset-TsDay($s, [string]$today) {
+  $s.day = $today; $s.launches = 0; $s.startAttempts = 0; $s.ownedPid = $null; $s.startedByScheduler = $false; $s.launchedAt = $null
+  $s.closedToday = $false; $s.sessionEndPids = $null; $s.notified = @()
+}
+function Invoke-TsTick([switch]$DryRun) {
+  # One scheduler decision. Returns a short technical result. -DryRun only reads: it never acts, notifies, logs or saves.
+  try { $c = Get-TsConfig } catch { if (-not $DryRun) { Write-TsLog "ERROR settings unreadable: $($_.Exception.Message)" }; return 'error: settings unreadable (nothing done)' }
+  $problems = @(Test-TsConfig $c)
+  if ($problems) { if (-not $DryRun) { Write-TsLog "ERROR invalid settings: $($problems -join '; ')" }; return "error: invalid settings: $($problems -join '; ') (nothing done)" }
+  $s = Get-TsState -ReadOnly:$DryRun
+  $now = Get-TsNowET; $today = $now.ToString('yyyy-MM-dd')
+  if ($s.day -ne $today) { Reset-TsDay $s $today }
+  $s.lastRun = $now.ToString('s')
+  $result = Get-TsTickResult $c $s $now $today -DryRun:$DryRun
+  $s.lastResult = $result
+  if (-not $DryRun) { Save-TsState $s; if ($result -notlike 'idle:*') { Write-TsLog $result } }
+  $result
+}
+function Get-TsTickResult($c, $s, [datetime]$now, [string]$today, [switch]$DryRun) {
+  if (-not $c.enabled) { return 'idle: scheduling disabled' }
+  if ($c.pausedUntil -and $now -lt [datetime]$c.pausedUntil) { return "idle: paused until $($c.pausedUntil) ET" }
+  if ($c.overrideDate -eq $today) { return 'idle: manual override for today' }
+  $sch = Get-TsSchedule $now $c
+  if (-not $sch) { return 'idle: market closed today' }
+  $procs = @(Get-TsBotProcesses); $windows = @($procs | Where-Object HasWindow)
+  $running = $procs.Count -gt 0
+  $owned = $s.ownedPid -and (@($procs | ForEach-Object Id) -contains [int]$s.ownedPid)
+
+  # ---- during the session (the launch window opens 30 s early to absorb task-start jitter) ----
+  if ($now -ge $sch.Launch.AddSeconds(-30) -and $now -lt $sch.CloseAt) {
+    if (-not $running) {
+      $why = $null
+      if ($s.ownedPid) {
+        # We launched it today and it is gone: a crash or a PC restart is recovered; anything else is your manual close.
+        $since = if ($s.launchedAt) { [datetime]$s.launchedAt } else { $now.Date }
+        $crash = @(Get-TsCrashLogTimes | Where-Object { (ConvertTo-TsET $_) -gt $since }).Count -gt 0
+        $reboot = (Get-TsBootTimeET) -gt $since
+        if (-not $crash -and -not $reboot) {
+          if ($DryRun) { return 'dryrun: would treat the closed bot as a manual stop' }
+          [void](Update-TsConfig { param($x) $x.overrideDate = $today })
+          $s.ownedPid = $null
+          Add-TsActivity $s 'info' 'Bot was closed manually. Automation paused for today.'
+          Send-TsNotifyOnce $s "manual-close-$today" 'paused for today' 'The bot was closed without a crash, so it will not be reopened today.'
+          return 'override: bot closed manually'
+        }
+        $why = if ($crash) { 'after a crash' } else { 'after a PC restart' }
+      }
+      if ($now -ge $sch.LastLaunch) { return 'idle: past the latest automatic start time' }
+      if ([int]$s.launches -ge [int]$c.maxLaunchesPerDay) {
+        if (-not $DryRun) { Add-TsActivityOnce $s "launch-limit-$today" 'fail' "Couldn't start: daily launch limit ($($c.maxLaunchesPerDay)) reached." }
+        Send-TsNotifyOnce $s "launch-limit-$today" 'not running' 'Daily launch limit reached; the bot is not running. Open Trade Secrets Control.' -DryRun:$DryRun
+        return "FAIL: launch limit ($($c.maxLaunchesPerDay)) reached today"
+      }
+      if ($DryRun) { return "dryrun: would launch$(if ($why) { " $why" }) and press Start" }
+      return (Invoke-TsStartStep $c $s $today -Launch -Why $why)
+    }
+    if ($windows.Count -gt 1) {
+      if (-not $DryRun) { Add-TsActivityOnce $s "multi-$today" 'warn' 'More than one Trade Secrets window is open. Close the extra one.' }
+      Send-TsNotifyOnce $s "multi-$today" 'two windows open' 'More than one Trade Secrets window is open; automation leaves them alone.' -DryRun:$DryRun
+      return 'WARN: more than one bot window; not touching it'
+    }
+    $st = Get-TsStatus
+    if (-not $st.Valid) {
+      if (-not $DryRun) { Add-TsActivityOnce $s "status-$today" 'warn' 'Bot status is unavailable, so automation is waiting.' }
+      return "WARN: bot running but status not verifiable ($($st.Reason))"
+    }
+    if (-not $st.Started) {
+      if ($owned -and $s.startedByScheduler) {
+        if ($DryRun) { return 'dryrun: would treat the stopped bot as a manual stop' }
+        [void](Update-TsConfig { param($x) $x.overrideDate = $today })
+        Add-TsActivity $s 'info' 'Bot was stopped manually. Automation paused for today.'
+        Send-TsNotifyOnce $s "manual-stop-$today" 'paused for today' 'The bot was stopped by hand; automation leaves it alone for the rest of today.'
+        return 'override: bot stopped manually'
+      }
+      if ($owned) {
+        if ($now -ge $sch.LastLaunch) { return 'idle: owned bot not started; past the latest automatic start time' }
+        if ($DryRun) { return 'dryrun: would retry Start' }
+        return (Invoke-TsStartStep $c $s $today)
+      }
+      if (-not $DryRun) { Add-TsActivityOnce $s "manual-open-$today" 'info' 'Trade Secrets is open but the bot is not running (opened by hand, so it was left alone).' }
+      return 'idle: bot open but not started (opened by hand; not touching it)'
+    }
+    if ($c.memoryRestartDuringSession -and $owned -and $st.Idle -and $now -lt $sch.LastLaunch) {
+      $rend = Get-TsRenderer
+      if ($rend -and $rend.PrivateMB -gt [int]$c.memoryRestartLimitMB -and [int]$s.launches -lt [int]$c.maxLaunchesPerDay) {
+        if ($DryRun) { return "dryrun: would restart (renderer $($rend.PrivateMB) MB)" }
+        Set-TsBusy $s 'restart'
+        try { $r1 = Stop-TsBot -Close } finally { $s.busy = $null }
+        if (-not $r1.Ok) { return "memory restart deferred: $($r1.Message)" }
+        Add-TsActivity $s 'info' "Restarting the bot to free memory ($($rend.PrivateMB) MB)."
+        return (Invoke-TsStartStep $c $s $today -Launch -Why 'to free memory')
+      }
+    }
+    return "ok: running, $($st.Action)"
+  }
+
+  # ---- after the session: stop and close the instances that were running when the session ended ----
+  if ($now -ge $sch.CloseAt -and $now -lt $sch.GiveUp) {
+    if ($null -eq $s.sessionEndPids) { $s.sessionEndPids = @($procs | ForEach-Object Id) }
+    if ($s.closedToday) { return 'idle: closed for today' }
+    $targets = @($procs | Where-Object { @($s.sessionEndPids) -contains $_.Id })
+    if (-not $targets) { if (@($s.sessionEndPids).Count -gt 0) { $s.closedToday = $true }; return 'idle: nothing to close' }
+    if ($procs.Count -gt $targets.Count) { return 'WARN: another Trade Secrets instance was opened after the close; not touching either' }
+    if ($DryRun) { return 'dryrun: would stop and close when idle' }
+    Set-TsBusy $s 'stop'
+    try { $r = Stop-TsBot -Close } finally { $s.busy = $null }
+    if ($r.Ok) { $s.closedToday = $true; $s.ownedPid = $null; Add-TsActivity $s 'ok' 'Shut down after the close.'; return "after-close: $($r.Message)" }
+    switch ($r.Code) {
+      'busy' { Add-TsActivityOnce $s "close-wait-$today" 'info' 'The bot is busy after the close; waiting for it to finish before shutting it down.' }
+      'status-unavailable' { Add-TsActivityOnce $s "close-status-$today" 'warn' "Couldn't read the bot's status after the close, so it was left open." }
+      default { Add-TsActivityOnce $s "close-fail-$today" 'fail' "Couldn't shut down the bot after the close: $($r.Message)." }
+    }
+    return "after-close: $($r.Message)"
+  }
+  if ($now -ge $sch.GiveUp -and -not $s.closedToday -and $null -ne $s.sessionEndPids) {
+    $left = @($procs | Where-Object { @($s.sessionEndPids) -contains $_.Id })
+    if ($left) {
+      if (-not $DryRun) { Add-TsActivityOnce $s "giveup-$today" 'warn' 'The bot was still busy at the shutdown cutoff and was left running.' }
+      Send-TsNotifyOnce $s "giveup-$today" 'still running' 'The bot was still busy at the shutdown cutoff, so it was left running. Stop it when it is done.' -DryRun:$DryRun
+      return 'WARN: could not close after the session (never verified idle)'
+    }
+  }
+  "idle: outside the operating window ($(if ($running) { 'running' } else { 'closed' }))"
+}
+function Invoke-TsStartStep($c, $s, [string]$today, [switch]$Launch, [string]$Why) {
+  # One bounded launch/Start attempt by the scheduler.
+  $canLaunch = $Launch -and [int]$s.launches -lt [int]$c.maxLaunchesPerDay
+  if ([int]$s.startAttempts -ge [int]$c.maxStartAttemptsPerDay) {
+    Add-TsActivityOnce $s "start-limit-$today" 'fail' "Couldn't start the bot after $($c.maxStartAttemptsPerDay) attempts today."
+    Send-TsNotifyOnce $s "start-limit-$today" 'start failed' 'The bot could not be started after several attempts. Open Trade Secrets Control.'
+    return "FAIL: Start attempt limit ($($c.maxStartAttemptsPerDay)) reached today"
+  }
+  $s.startAttempts = [int]$s.startAttempts + 1   # every attempt counts (also a failed launch), so retries always end
+  Set-TsBusy $s 'start'
+  try {
+    if ($Launch) { $s.launchedAt = (Get-TsNowET).ToString('s') }
+    $r = Start-TsBot -AllowLaunch:$canLaunch -AllowPress
+  } finally { $s.busy = $null }
+  if ($r.Launched) { $s.launches = [int]$s.launches + 1 }
+  if ($r.Pid -and ($r.Launched -or $s.ownedPid)) { $s.ownedPid = $r.Pid }
+  if ($r.Ok) {
+    $s.startedByScheduler = $true
+    Add-TsActivity $s 'ok' $(if ($Why) { "Restarted automatically $Why." } else { 'Started automatically.' })
+  } else {
+    $left = [int]$c.maxStartAttemptsPerDay - [int]$s.startAttempts
+    Add-TsActivity $s 'fail' "Automatic start failed: $($r.Message).$(if ($left -gt 0) { ' Retrying in 5 minutes.' })"
+    if ($left -le 0) { Send-TsNotifyOnce $s "start-limit-$today" 'start failed' "The bot could not be started ($($r.Message))." }
+  }
+  "launch/start$(if ($Why) { " $Why" }): $($r.Message) [launches $($s.launches), start attempts $($s.startAttempts)]"
+}
+
+# ---------- manual actions (control window) ----------
+function Invoke-TsManual([ValidateSet('Start', 'Stop', 'StopForce')][string]$Action) {
+  # Called with the operation lock held. Returns @{ Code = ok | busy (needs confirmation) | failed; Message }.
+  $s = Get-TsState; $today = (Get-TsNowET).ToString('yyyy-MM-dd')
+  if ($s.day -ne $today) { Reset-TsDay $s $today }
+  if ($Action -eq 'Start') {
+    Set-TsBusy $s 'start'
+    try { $r = Start-TsBot -AllowLaunch -AllowPress } finally { $s.busy = $null }
+    if ($r.Launched) { $s.launches = [int]$s.launches + 1; $s.launchedAt = (Get-TsNowET).ToString('s') }
+    if ($r.Ok) {
+      [void](Update-TsConfig { param($x) if ($x.overrideDate -eq $today) { $x.overrideDate = $null } })
+      if ($r.Pid) { $s.ownedPid = $r.Pid; if (-not $s.launchedAt) { $s.launchedAt = (Get-TsNowET).ToString('s') } }
+      $s.startedByScheduler = $true
+      Add-TsActivity $s 'ok' $(if ($r.Code -eq 'already') { 'Bot was already running.' } else { 'Started manually.' })
+    } else { Add-TsActivity $s 'fail' "Couldn't start the bot: $($r.Message)." }
+    Write-TsLog "CONTROL manual start: $($r.Message)"; Save-TsState $s
+    return [pscustomobject]@{ Code = $(if ($r.Ok) { 'ok' } else { 'failed' }); Message = $r.Message }
+  }
+  Set-TsBusy $s 'stop'
+  try { $r = Stop-TsBot -Close -Force:($Action -eq 'StopForce') } finally { $s.busy = $null }
+  if ($r.Ok) {
+    [void](Update-TsConfig { param($x) $x.overrideDate = $today })
+    $s.ownedPid = $null
+    Add-TsActivity $s 'ok' 'Bot stopped. Automation paused for today.'
+  } elseif ($r.Code -ne 'busy') {
+    $msg = if ($r.Code -eq 'status-unavailable') { "Couldn't read the bot's status, so it wasn't stopped. Stop it in Trade Secrets." } else { "Couldn't stop the bot: $($r.Message)." }
+    Add-TsActivity $s 'fail' $msg
+  }
+  Write-TsLog "CONTROL manual $($Action.ToLower()): $($r.Message)"; Save-TsState $s
+  [pscustomobject]@{ Code = $(if ($r.Ok) { 'ok' } elseif ($r.Code -eq 'busy') { 'busy' } else { 'failed' }); Message = $r.Message }
+}
+
+# ---------- what the control window shows ----------
+function Format-TsTime([datetime]$et, [switch]$Day) {
+  $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+  $t = $et.ToString('h:mm tt', $ci) + ' ET'
+  $local = ConvertTo-TsLocal $et
+  if ($local -ne $et) { $t += ' (' + $local.ToString('h:mm tt', $ci) + ' local)' }
+  if ($Day) { $t = $et.ToString('ddd', $ci) + ' ' + $t }
+  $t
+}
+function Format-TsDuration([timespan]$d) {
+  if ($d.TotalSeconds -lt 60) { return 'less than a minute' }
+  if ($d.TotalHours -lt 1) { return '{0} min' -f [math]::Ceiling($d.TotalMinutes) }
+  if ($d.TotalHours -lt 24) { return '{0} h {1} min' -f [math]::Floor($d.TotalHours), $d.Minutes }
+  '{0} d {1} h' -f [math]::Floor($d.TotalDays), $d.Hours
+}
+function Get-TsNextOperation($c, $s, [datetime]$now, [bool]$Running) {
+  # @{ Kind = start | stop | none; AtET; Label }
+  $none = { param($l) @{ Kind = 'none'; AtET = $null; Label = $l } }
+  if (-not $c.enabled) { return (& $none 'Automatic scheduling is off') }
+  $from = if ($c.pausedUntil -and $now -lt [datetime]$c.pausedUntil) { [datetime]$c.pausedUntil } else { $now }
+  for ($i = 0; $i -lt 15; $i++) {
+    $d = $now.Date.AddDays($i); $sch = Get-TsSchedule $d $c; if (-not $sch) { continue }
+    if ($c.overrideDate -eq $d.ToString('yyyy-MM-dd')) { continue }
+    if ($from -lt $sch.Launch) { return @{ Kind = 'start'; AtET = $sch.Launch; Label = 'Next automatic start' } }
+    if ($from -lt $sch.CloseAt) {
+      if ($Running) { return @{ Kind = 'stop'; AtET = $sch.CloseAt; Label = 'Next automatic stop' } }
+      if ($from -lt $sch.LastLaunch -and -not ($s -and $s.closedToday)) {
+        $tick = $from.Date.AddMinutes([math]::Ceiling(($from - $from.Date).TotalMinutes / 5) * 5)
+        return @{ Kind = 'start'; AtET = $tick; Label = 'Next automatic start' }
+      }
+    }
+  }
+  & $none 'No trading days in the next two weeks'
+}
+function Get-TsMarketText($c, [datetime]$now) {
+  $ses = Get-TsSession $now $c
+  if (-not $ses) { $why = Get-TsClosedReason $now $c; return @{ Text = "Closed today$(if ($why) { " · $why" })"; Tone = 'neutral' } }
+  $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+  $hours = '{0} – {1} ET' -f $ses.Open.ToString('h:mm tt', $ci), $ses.Close.ToString('h:mm tt', $ci)
+  $early = if ($ses.Early) { ' · early close' } else { '' }
+  if ($now -lt $ses.Open) { return @{ Text = "Opens later · $hours$early"; Tone = 'neutral' } }
+  if ($now -lt $ses.Close) { return @{ Text = "Open now · $hours$early"; Tone = 'ok' } }
+  @{ Text = "Closed for the day · $hours$early"; Tone = 'neutral' }
+}
+function Get-TsView {
+  # Everything the control window shows, as plain data (tone: ok | warn | fail | accent | neutral).
+  param($Config, $ConfigError, $State, $Processes, $Status, $Renderer, $Task, [datetime]$Now)
+  $c = $Config; $s = $State; $today = $Now.ToString('yyyy-MM-dd')
+  $windows = @($Processes | Where-Object HasWindow); $running = @($Processes).Count -gt 0
+  $busy = $s -and (Test-TsBusyMarker $s)
+  $v = [ordered]@{}
+
+  if ($busy) {
+    $v.StatusTitle = $(switch ($s.busy.kind) { 'start' { 'Starting…' } 'restart' { 'Restarting…' } default { 'Stopping…' } }); $v.StatusSub = 'Please wait'; $v.StatusTone = 'accent'
+  } elseif (-not $running) {
+    $v.StatusTitle = 'Bot offline'; $v.StatusTone = 'neutral'
+    $v.StatusSub = if ($c -and $c.overrideDate -eq $today) { 'Stopped for today' } else { 'Trade Secrets is closed' }
+  } elseif ($windows.Count -gt 1) {
+    $v.StatusTitle = 'Two windows open'; $v.StatusSub = 'Close the extra Trade Secrets window'; $v.StatusTone = 'warn'
+  } elseif (-not $Status -or -not $Status.Valid) {
+    $v.StatusTitle = 'Status unavailable'; $v.StatusTone = 'warn'
+    $v.StatusSub = switch ("$($Status.Reason)") { 'malformed' { 'Unexpected status response from the app' } 'not-owned' { 'Status is coming from another program' } default { "The app is open but isn't answering status checks" } }
+  } elseif (-not $Status.Started) {
+    $v.StatusTitle = 'Not running'; $v.StatusSub = "Trade Secrets is open, but the bot isn't started"; $v.StatusTone = 'warn'
+  } else {
+    $v.StatusTitle = 'Running'; $v.StatusTone = 'ok'
+    $v.StatusSub = if ($Status.Idle) { 'Waiting for alerts' } else { $a = $Status.Action; if ($a.Length -gt 44) { $a = $a.Substring(0, 43) + '…' }; "Working · $a" }
+  }
+
+  $v.Memory = if ($running -and $Renderer) { '{0:N0} MB' -f $Renderer.PrivateMB } else { '—' }
+  $v.MemoryTone = if ($Renderer -and $c -and $Renderer.PrivateMB -gt [int]$c.memoryRestartLimitMB) { 'warn' } else { 'neutral' }
+
+  $v.Banner = $null; $v.BannerTone = 'warn'
+  if ($ConfigError) { $v.Scheduling = 'Unavailable'; $v.SchedulingTone = 'fail'; $v.Banner = "Settings can't be read. Open Settings to fix them."; $v.BannerTone = 'fail' }
+  elseif (-not $c.enabled) { $v.Scheduling = 'Off'; $v.SchedulingTone = 'neutral' }
+  elseif ($c.pausedUntil -and $Now -lt [datetime]$c.pausedUntil) {
+    $v.Scheduling = 'Paused'; $v.SchedulingTone = 'warn'
+    $v.Banner = "Automation paused until $(Format-TsTime ([datetime]$c.pausedUntil) -Day). Resume to re-enable."
+  } elseif ($c.overrideDate -eq $today) {
+    $v.Scheduling = 'Paused for today'; $v.SchedulingTone = 'warn'; $v.Banner = 'Automation paused for today. Resume to re-enable.'
+  } else { $v.Scheduling = 'On'; $v.SchedulingTone = 'ok' }
+
+  if (-not $ConfigError -and $c.enabled -and -not $v.Banner) {
+    if (-not $Task -or -not $Task.Installed) { $v.Banner = "The scheduler isn't installed. Run install.ps1 to set it up."; $v.BannerTone = 'fail' }
+    elseif ($Task.State -eq 'Disabled') { $v.Banner = 'The scheduler task is disabled in Task Scheduler.'; $v.BannerTone = 'warn' }
+    elseif (-not $s.lastRun -or ($Now - [datetime]$s.lastRun).TotalMinutes -gt 15) { $v.Banner = "The scheduler hasn't run in the last 15 minutes."; $v.BannerTone = 'warn' }
+  }
+
+  $next = if ($c -and -not $ConfigError) { Get-TsNextOperation $c $s $Now $running } else { @{ Kind = 'none'; AtET = $null; Label = '—' } }
+  $v.NextLabel = if ($next.Kind -eq 'none') { 'Next' } else { $next.Label }
+  $v.NextValue = if ($next.AtET) { Format-TsTime $next.AtET -Day:($next.AtET.Date -ne $Now.Date) } else { $next.Label }
+  $v.NextAtET = $next.AtET
+
+  $m = if ($c -and -not $ConfigError) { Get-TsMarketText $c $Now } else { @{ Text = '—'; Tone = 'neutral' } }
+  $v.Market = $m.Text; $v.MarketTone = $m.Tone
+
+  $last = if ($s) { $s.last } else { $null }
+  if ($last) {
+    $at = [datetime]$last.at; $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+    $when = if ($at.Date -eq $Now.Date) { $at.ToString('h:mm tt', $ci) } elseif ($at.Date -eq $Now.Date.AddDays(-1)) { 'Yesterday ' + $at.ToString('h:mm tt', $ci) } else { $at.ToString('MMM d, h:mm tt', $ci) }
+    $v.Last = $last.text; $v.LastWhen = "$when ET"; $v.LastTone = $(switch ($last.outcome) { 'ok' { 'ok' } 'warn' { 'warn' } 'fail' { 'fail' } default { 'neutral' } })
+  } else { $v.Last = 'No activity yet'; $v.LastWhen = ''; $v.LastTone = 'neutral' }
+
+  $statusOk = $Status -and $Status.Valid -and $windows.Count -le 1
+  $v.CanStart = -not $busy -and -not $ConfigError -and (-not $running -or ($statusOk -and -not $Status.Started))
+  $v.CanStop = -not $busy -and $running -and $statusOk
+  $v.PauseText = if ($ConfigError) { 'Pause' } elseif (-not $c.enabled) { 'Turn on' } elseif (($c.pausedUntil -and $Now -lt [datetime]$c.pausedUntil) -or $c.overrideDate -eq $today) { 'Resume' } else { 'Pause' }
+  $v.CanPause = -not $ConfigError
+  [pscustomobject]$v
+}
+$script:TsUiCache = @{ At = [datetime]::MinValue; Renderer = $null; Task = $null }
+function Get-TsUiData([switch]$Fresh) {
+  # One read-only snapshot for the control window. Process-tree and task queries refresh every 30 s; the rest every call.
+  $now = Get-TsNowET; $cfgErr = $null; $c = $null
+  try { $c = Get-TsConfig; $p = @(Test-TsConfig $c); if ($p) { $cfgErr = $p -join '; ' } } catch { $cfgErr = $_.Exception.Message }
+  $s = Get-TsState -ReadOnly
+  $procs = @(Get-TsBotProcesses)
+  $st = if ($procs) { Get-TsStatus } else { $null }
+  if ($Fresh -or ((Get-Date) - $TsUiCache.At).TotalSeconds -ge 30) {
+    $TsUiCache.Renderer = if ($procs) { Get-TsRenderer } else { $null }
+    $TsUiCache.Task = if ($c) { try { Get-TsTaskInfo $c } catch { $null } } else { $null }
+    $TsUiCache.At = Get-Date
+  }
+  if (-not $procs) { $TsUiCache.Renderer = $null }
+  $view = Get-TsView -Config $c -ConfigError $cfgErr -State $s -Processes $procs -Status $st -Renderer $TsUiCache.Renderer -Task $TsUiCache.Task -Now $now
+  [pscustomobject]@{ Now = $now; Config = $c; ConfigError = $cfgErr; State = $s; Processes = $procs; Status = $st
+    Renderer = $TsUiCache.Renderer; Task = $TsUiCache.Task; View = $view }
+}
+function New-TsTaskDefinition([string]$Dir) {
+  # The scheduled task: every 5 minutes anchored at local midnight, so ticks land on :00/:05/:10 and the default
+  # 09:10 ET launch, 09:15/09:20 retries and 16:10 ET close happen on time in any time zone whose offset from ET is a
+  # whole number of 5-minute steps (all US zones). Interactive logon (the bot is a desktop app), user rights only.
+  $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+  $conhost = "$env:WINDIR\System32\conhost.exe"
+  # conhost --headless keeps the console hidden (Windows 10 2004+ / Windows 11); older builds get a hidden-window start.
+  $headless = [Environment]::OSVersion.Version.Build -ge 19041
+  $tickArgs = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$Dir\ts-scheduler.ps1`""
+  $action = if ($headless) { New-ScheduledTaskAction -Execute $conhost -Argument "--headless `"$ps`" $tickArgs" -WorkingDirectory $Dir }
+            else { New-ScheduledTaskAction -Execute $ps -Argument "-WindowStyle Hidden $tickArgs" -WorkingDirectory $Dir }
+  $trigger = New-ScheduledTaskTrigger -Once -At ([datetime]::Today) -RepetitionInterval (New-TimeSpan -Minutes 5)
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+    -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+  $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+  $uiArgs = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$Dir\TradeSecretsControl.ps1`""
+  $shortcut = if ($headless) { @{ Target = $conhost; Arguments = "--headless `"$ps`" $uiArgs" } } else { @{ Target = $ps; Arguments = $uiArgs } }
+  [pscustomobject]@{ Action = $action; Trigger = $trigger; Settings = $settings; Principal = $principal; Shortcut = $shortcut }
+}
+function Get-TsTaskInfo($c) {
+  $t = Get-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -ErrorAction SilentlyContinue
+  if (-not $t) { return [pscustomobject]@{ Installed = $false } }
+  $i = Get-ScheduledTaskInfo -InputObject $t
+  [pscustomobject]@{ Installed = $true; State = "$($t.State)"; LastRun = $i.LastRunTime; LastResult = $i.LastTaskResult; NextRun = $i.NextRunTime
+    Trigger = "$($t.Triggers[0].StartBoundary) every $($t.Triggers[0].Repetition.Interval)" }
+}
