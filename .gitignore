@@ -6,3 +6,5 @@ renderer-memory.csv
 *.bad
 *.tmp
 *.old
+last-error.txt
+last-action.txt

@@ -282,6 +282,56 @@ Test 'memory restart (opt-in) restarts an idle owned bot' {
   ShouldEq (Count 'press Stop') 1 'Stop'; ShouldEq (Count 'launch') 1 'relaunch'; ShouldEq (St).launches 2 'launches'
 }
 
+Test 'override: closing an app you opened yourself also pauses today' {
+  New-Env; Set-Bot
+  ShouldLike (Tick '2026-12-07T10:00:03') 'ok: running*' 'seen running'
+  Set-Bot -Off; ShouldEq (Tick '2026-12-07T10:05:03') 'override: bot closed manually' 'closed by you'
+  ShouldEq (Count 'launch') 0 'not relaunched'
+}
+Test 'memory restart is skipped when no start attempts are left' {
+  New-Env @{ memoryRestartDuringSession = $true; memoryRestartLimitMB = 1 } -State (@{ ownedPid = 100; launchedAt = '2026-12-07T09:10:05'; startedByScheduler = $true; launches = 1; startAttempts = 3 }); Set-Bot
+  $M.Table = @([pscustomobject]@{ Id = $PID; ParentId = 100; Name = 'msedgewebview2.exe'; CommandLine = 'x --type=renderer' })
+  ShouldLike (Tick '2026-12-07T11:00:03') 'ok: running*' 'result'; ShouldEq (Count 'press*') 0 'presses'
+}
+Test 'memory restart that stops but cannot close is not treated as a manual stop' {
+  New-Env @{ memoryRestartDuringSession = $true; memoryRestartLimitMB = 1 } -State (Owned); Set-Bot; $M.Buttons['Close window'] = $false
+  $M.Table = @([pscustomobject]@{ Id = $PID; ParentId = 100; Name = 'msedgewebview2.exe'; CommandLine = 'x --type=renderer' })
+  function Close-TsWindow { [void]$M.Calls.Add('close-window'); $true }   # window refuses to close
+  ShouldLike (Tick '2026-12-07T11:00:03') 'memory restart deferred*' 'deferred'
+  ShouldLike (Tick '2026-12-07T11:05:03') 'launch/start*' 'next run starts it again'; ShouldEq (Get-TsConfig).overrideDate '' 'no override'
+}
+Test 'an unexpected error after launching keeps ownership and the launch count' {
+  New-Env; Set-Bot -Off
+  function Test-TsButton([string]$Name) { throw 'UI Automation failure' }
+  ShouldLike (Tick '2026-12-07T09:10:03') '*unexpected error*' 'result'
+  $s = St; ShouldEq $s.launches 1 'launch counted'; ShouldEq $s.ownedPid 100 'owned'
+}
+Test 'close: a late first run does not catch an app opened after the close' {
+  New-Env -State (Owned); Set-Bot
+  $M.Procs = @([pscustomobject]@{ Id = 200; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]1; StartTime = [datetime]'2026-12-07T16:12:00' })
+  ShouldEq (Tick '2026-12-07T16:15:03') 'idle: nothing to close' 'result'; ShouldEq (Count 'press*') 0 'presses'
+}
+Test 'close: a PC that slept through the shutdown window still notifies' {
+  New-Env -State (Owned); Set-Bot
+  $M.Procs = @([pscustomobject]@{ Id = 100; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]1; StartTime = [datetime]'2026-12-07T09:10:00' })
+  ShouldLike (Tick '2026-12-07T19:30:03') 'WARN: could not shut down*' 'result'; ShouldEq (Count 'toast*') 1 'notified'
+}
+Test 'config: cutoff, pause and override values are validated' {
+  foreach ($bad in @(@{ closeAfterMinutes = 180 }, @{ closeGiveUpAtET = '15:00' }, @{ pausedUntil = 'tomorrow-ish' }, @{ overrideDate = '7 Dec' })) {
+    $c = ConvertTo-TsConfig ([pscustomobject]$bad); Should (@(Test-TsConfig $c).Count -gt 0) "rejects $($bad | ConvertTo-Json -Compress)"
+  }
+}
+Test 'state: a temporarily locked state file is not wiped' {
+  New-Env -State @{ launches = 2 }
+  $fs = [IO.File]::Open($TsStateFile, 'Open', 'Read', 'None')
+  try { $threw = $false; try { [void](Get-TsState) } catch { $threw = $true }; Should $threw 'reports the error' } finally { $fs.Dispose() }
+  ShouldEq (St).launches 2 'counters kept'; Should (-not (Test-Path "$TsStateFile.bad")) 'no backup'
+}
+Test 'view: no next automatic start once today''s limits are used up' {
+  $c = ConvertTo-TsConfig ([pscustomobject]@{ enabled = $true }); $st = [pscustomobject](New-TsState); $st.startAttempts = 3
+  ShouldEq (Get-TsNextOperation $c $st ([datetime]'2026-12-07T10:42') $false).AtET.ToString('s') '2026-12-08T09:10:00' 'tomorrow'
+}
+
 # ================= after the close =================
 Test 'close: 16:10 stops and closes an idle bot, once' {
   New-Env -State (Owned); Set-Bot
@@ -294,7 +344,7 @@ Test 'close: waits while busy and gives up at 19:00 with one notification' {
   New-Env -State (Owned); Set-Bot -Action 'Placing order'
   ShouldLike (Tick '2026-12-07T16:10:03') 'after-close: busy*' '16:10'; ShouldLike (Tick '2026-12-07T16:15:03') 'after-close: busy*' '16:15'
   ShouldEq (Count 'press*') 0 'presses'
-  ShouldLike (Tick '2026-12-07T19:00:03') 'WARN: could not close*' '19:00'; [void](Tick '2026-12-07T19:05:03')
+  ShouldLike (Tick '2026-12-07T19:00:03') 'WARN: could not shut down*' '19:00'; [void](Tick '2026-12-07T19:05:03')
   ShouldEq (Count 'toast*') 1 'one notification'
 }
 Test 'close: an app opened after the close is not touched' {

@@ -56,8 +56,8 @@ window and status. A built-in version wouldn't need most of this.
 
 - The buttons named **Start**, **Stop** and **Close window**, pressed through Windows UI Automation.
 - The local status endpoint `http://127.0.0.1:5671/api/status`. Only the `started` and
-  `current_action` fields are read. The log messages are never read, since they can contain account
-  details.
+  `current_action` fields are used. The log messages come back in the same response but are never
+  used, stored or logged, since they can contain account details.
 - The timestamps of files in the app's crash-log folder (never their contents), to tell a crash from
   a manual close.
 - Standard Windows process information.
@@ -70,7 +70,7 @@ decision and exits.
 | Time (ET) | What happens |
 |---|---|
 | 09:10 | Open Trade Secrets if needed, press Start, and confirm `started = true` within 30 seconds. |
-| 09:15, 09:20 | Try again if it didn't start. After 3 attempts (failed launches count), stop trying and notify. Separately, the app is opened at most 3 times a day, crash recovery included. |
+| 09:15, 09:20 | Try again if it didn't start. After 3 attempts (failed launches, crash recoveries and memory restarts all count), stop trying and notify. Separately, the app is opened at most 3 times a day, crash recovery included. |
 | During the session | Nothing, unless the app crashed or the PC restarted (reopen it) or I stopped it myself (pause until tomorrow). |
 | 15:30 | No automatic starts after this. |
 | 16:10 (13:10 on early closes) | Stop the bot and close the app once it's idle. While it's busy, check again every 5 minutes. |
@@ -84,11 +84,13 @@ decision and exits.
 - **Idle means the bot reports "Waiting for Monitor Alerts"**, which is when it isn't processing an
   alert or trade. Before pressing Stop, two readings 2 seconds apart must both say so. The app is
   closed only after the status confirms the bot has stopped.
-- **Known limitation:** an alert that arrives in the second between the last check and the Stop press
-  can't be seen from outside. Only the app can close that gap.
+- **Known limitation:** an alert that arrives between the last check and the Stop press can't be
+  seen from outside. That gap is normally 1–2 seconds, up to about 15 seconds if the window was
+  minimized and has to be restored first. Only the app can close it.
 - **Manual override:** stopping the bot, or closing an app the controller opened (with no newer crash
   log and no PC restart), pauses automation until the next trading day. An app I opened myself is never
-  started or stopped during the session.
+  started or stopped during the session. A shutdown with Windows Fast Startup on doesn't leave a
+  restart record, so the controller treats it as a manual close too.
 - **Two Trade Secrets windows open:** the controller leaves both alone and warns.
 - **Memory-triggered restarts during trading hours** exist but are off by default. The daily shutdown
   already clears the memory without interrupting trading.

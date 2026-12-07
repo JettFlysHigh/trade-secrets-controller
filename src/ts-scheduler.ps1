@@ -20,10 +20,18 @@ if ($DryRun) {
 if ($Action -eq 'Tick') {
   $lock = Enter-TsLock 'operation'
   if (-not $lock) { exit 0 }   # a manual action or a previous tick is still running; the next tick will catch up
-  try { [void](Invoke-TsTick) }
+  # Errors are notified once per day per message, not on every 5-minute run.
+  $notifyOnce = { param($msg)
+    try {
+      $f = Join-Path $TsRoot 'last-error.txt'; $key = "$((Get-Date).ToString('yyyy-MM-dd'))|$msg"
+      if ((Test-Path $f) -and ([IO.File]::ReadAllText($f).Trim() -eq $key)) { return }
+      [IO.File]::WriteAllText($f, $key); Send-TsToast 'Trade Secrets scheduler problem' $msg
+    } catch { }
+  }
+  try { $res = Invoke-TsTick; if ($res -like 'error:*') { & $notifyOnce ($res -replace '^error: ', '') } }
   catch {
     Write-TsLog "ERROR $($_.Exception.Message)"
-    try { Send-TsToast 'Trade Secrets scheduler error' $_.Exception.Message } catch { }
+    & $notifyOnce $_.Exception.Message
     exit 1
   } finally { Exit-TsLock $lock }
   exit 0

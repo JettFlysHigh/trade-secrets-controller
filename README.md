@@ -83,11 +83,12 @@ Advanced options (retry limits, extra holidays) live in `config.json` in the dat
 
 ## Safety and limitations
 
-- It never changes Trade Secrets' files, settings or strategies, and never reads the bot's log messages,
-  which can contain account details. It only uses the `started` and `current_action` status fields.
+- It never changes Trade Secrets' files, settings or strategies, and never uses, stores or logs the bot's
+  log messages, which can contain account details. It only uses the `started` and `current_action`
+  status fields.
 - "Idle" means the bot reports it's waiting for alerts. Before stopping, the controller checks this
-  twice, 2 seconds apart. An alert arriving in the second between that check and the Stop press can't
-  be detected from outside the app.
+  twice, 2 seconds apart. An alert arriving between that check and the Stop press (normally 1–2 seconds,
+  up to about 15 if the window was minimized) can't be detected from outside the app.
 - It drives the app's window through Windows UI Automation. If a future Trade Secrets update renames
   the Start or Stop buttons or changes the status endpoint, the controller will stop acting rather than
   guess. You'll see "Status unavailable" or a failed start in Activity.

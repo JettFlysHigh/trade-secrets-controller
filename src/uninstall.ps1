@@ -13,4 +13,4 @@ if (Test-Path $lnk) {
   $w = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
   if ($w.Arguments -like "*$PSScriptRoot\TradeSecretsControl.ps1*") { Remove-Item $lnk } else { "shortcut left in place (it points elsewhere): $lnk" }
 }
-"removed. Data kept in $TsRoot"
+if (Get-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -ErrorAction SilentlyContinue) { "WARNING: the task $($c.taskPath)$($c.taskName) could not be removed" } else { "removed. Data kept in $TsRoot" }

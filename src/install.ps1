@@ -31,6 +31,7 @@ Register-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -Action $def.
 if (-not $NoShortcut) {
   $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Trade Secrets Control.lnk'
   $w = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+  if ((Test-Path $lnk) -and $w.Arguments -notlike "*$PSScriptRoot\TradeSecretsControl.ps1*") { "shortcut left unchanged (an existing one points elsewhere): $lnk"; 'Done.'; return }
   $w.TargetPath = $def.Shortcut.Target; $w.Arguments = $def.Shortcut.Arguments; $w.WorkingDirectory = $PSScriptRoot
   $w.Description = 'Trade Secrets Controller'; $w.Save()
   "shortcut: $lnk"

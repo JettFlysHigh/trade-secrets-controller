@@ -222,7 +222,7 @@ $mainXaml = @"
       <StackPanel>
         <TextBlock x:Name="MsgText" FontSize="12.5" Foreground="$($Theme.Text)" TextWrapping="Wrap"/>
         <StackPanel x:Name="MsgButtons" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
-          <Button x:Name="MsgConfirm" Style="{StaticResource Secondary}" Height="30" Content="Stop _anyway"/>
+          <Button x:Name="MsgConfirm" Style="{StaticResource Secondary}" Height="30" Content="Stop a_nyway"/>
           <Button x:Name="MsgCancel" Style="{StaticResource Quiet}" Height="30" Margin="6,0,0,0" Content="_Cancel"/>
         </StackPanel>
       </StackPanel>
@@ -246,7 +246,7 @@ foreach ($n in 'StatusDot', 'StatusTitle', 'StatusSub', 'MemoryValue', 'Banner',
 [Windows.Automation.AutomationProperties]::SetName($E.MemoryValue, 'Memory usage')
 try { [Windows.Automation.AutomationProperties]::SetLiveSetting($E.StatusTitle, 'Polite'); [Windows.Automation.AutomationProperties]::SetLiveSetting($E.MsgText, 'Polite') } catch { }
 
-$script:Data = $null; $script:NextAt = $null; $script:Op = $null; $script:PendingConfirm = $false
+$script:Data = $null; $script:NextAt = $null; $script:Op = $null; $script:ConfirmAt = $null
 function Show-Message([string]$text, [string]$tone = 'neutral', [switch]$Confirm) {
   if (-not $text) { $E.MsgPanel.Visibility = 'Collapsed'; return }
   $E.MsgText.Text = $text
@@ -276,8 +276,8 @@ function Update-View($data) {
   } else { $E.Banner.Visibility = 'Collapsed' }
   $idle = -not $Op
   $E.BtnStart.IsEnabled = $idle -and $v.CanStart; $E.BtnStop.IsEnabled = $idle -and $v.CanStop
-  $E.BtnPause.Content = "_$($v.PauseText)"; $E.BtnPause.IsEnabled = $v.CanPause
-  $E.BtnPause.ToolTip = switch ($v.PauseText) { 'Pause' { 'Pause automatic scheduling for 24 hours' } 'Resume' { 'Resume automatic scheduling now' } 'Turn on' { 'Turn on automatic scheduling' } default { $null } }
+  $E.BtnPause.Content = $(switch ($v.PauseText) { 'Turn on' { 'Turn _on' } 'Resume' { '_Resume' } default { '_Pause' } }); $E.BtnPause.IsEnabled = $v.CanPause
+  $E.BtnPause.ToolTip = switch ($v.PauseText) { 'Pause' { 'Pause automatic scheduling for 24 hours' } 'Resume' { 'Resume automatic scheduling now. During trading hours the bot may be started again within 5 minutes.' } 'Turn on' { 'Turn on automatic scheduling' } default { $null } }
 }
 
 # ---------- background refresh ----------
@@ -295,7 +295,13 @@ function Start-Refresh([switch]$Fresh) {
 }
 function Receive-Refresh {
   if (-not $BgHandle -or -not $BgHandle.IsCompleted) { return }
-  try { $r = $Bg.EndInvoke($BgHandle); if ($r.Count) { Update-View $r[0] } } catch { Show-Message "Couldn't read the status: $($_.Exception.Message)" 'fail' }
+  try { $r = $Bg.EndInvoke($BgHandle); if ($r.Count) { Update-View $r[0] } else { throw 'no data' } }
+  catch {
+    # Never keep showing an old (possibly healthy) state that can no longer be verified.
+    $E.StatusDot.Fill = Get-ToneBrush 'warn'; $E.StatusTitle.Text = 'Status unavailable'
+    $E.StatusSub.Text = "Couldn't refresh: $($_.Exception.Message)"; $E.MemoryValue.Text = '—'
+    $E.BtnStart.IsEnabled = $false; $E.BtnStop.IsEnabled = $false
+  }
   $script:BgHandle = $null
 }
 
@@ -304,21 +310,27 @@ function Start-Operation([string]$Action) {
   $label = if ($Action -eq 'Start') { 'Starting the bot…' } elseif ($Action -eq 'StopForce') { 'Stopping the bot…' } else { 'Stopping the bot once it is idle…' }
   Show-Message $label 'accent'
   $args2 = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\ts-scheduler.ps1`" -Action $Action"
-  $p = Start-Process -FilePath "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $args2 -WindowStyle Hidden -PassThru
-  $script:Op = @{ Process = $p; Action = $Action }
+  $out = Join-Path $TsRoot 'last-action.txt'; Remove-Item $out -ErrorAction SilentlyContinue
+  $p = Start-Process -FilePath "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $args2 -WindowStyle Hidden -PassThru -RedirectStandardOutput $out
+  $null = $p.Handle   # keep a handle open, otherwise ExitCode is empty once the process has exited
+  $script:Op = @{ Process = $p; Action = $Action; Out = $out; At = Get-Date }
   $E.BtnStart.IsEnabled = $false; $E.BtnStop.IsEnabled = $false
   Start-Refresh -Fresh
 }
 function Receive-Operation {
   if (-not $Op -or -not $Op.Process.HasExited) { return }
-  $code = $Op.Process.ExitCode; $action = $Op.Action; $script:Op = $null
-  $s = Get-TsState -ReadOnly
-  $text = if ($s.last) { $s.last.text } else { '' }
+  $code = $Op.Process.ExitCode; $action = $Op.Action; $out = $Op.Out; $script:Op = $null
+  # Prefer the child's own message for failures, so an older Activity entry is never shown as this action's result.
+  $reported = try { ((Get-Content -LiteralPath $out -ErrorAction Stop) -join ' ').Trim() } catch { '' }
+  $s = try { Get-TsState -ReadOnly } catch { $null }
+  $text = if ($code -eq 0 -and $s -and $s.last) { $s.last.text }
+          elseif ($reported) { $reported.Substring(0, 1).ToUpper() + $reported.Substring(1) + $(if ($reported -notmatch '[.!]$') { '.' }) } else { '' }
   switch ($code) {
     0 { Show-Message $text 'ok' }
     2 {
       $st = if ($Data -and $Data.Status) { $Data.Status.Action } else { 'busy' }
       Show-Message "The bot is handling something right now ($st). Stopping it now could interrupt an alert or trade." 'warn' -Confirm
+      $script:ConfirmAt = Get-Date
     }
     3 { Show-Message 'Another operation is in progress. Try again in a minute.' 'warn' }
     default { Show-Message $(if ($text) { $text } else { 'The operation failed. See Activity for details.' }) 'fail' }
@@ -332,10 +344,13 @@ function Set-Config([scriptblock]$change, [string]$done) {
 
 $E.BtnStart.Add_Click({ Start-Operation 'Start' })
 $E.BtnStop.Add_Click({ Start-Operation 'Stop' })
-$E.MsgConfirm.Add_Click({ Start-Operation 'StopForce' })
+$E.MsgConfirm.Add_Click({
+  # A confirmation older than 30 s is based on an old reading: check again instead of forcing.
+  if ($script:ConfirmAt -and ((Get-Date) - $script:ConfirmAt).TotalSeconds -le 30) { Start-Operation 'StopForce' } else { Start-Operation 'Stop' }
+  $script:ConfirmAt = $null })
 $E.MsgCancel.Add_Click({ Show-Message $null })
 $E.BtnPause.Add_Click({
-  $today = (Get-TsNowET).ToString('yyyy-MM-dd')
+  if (-not $Data) { return }
   switch ($Data.View.PauseText) {
     'Turn on' { Set-Config { param($c) $c.enabled = $true } 'Automatic scheduling is on.' }
     'Resume' { Set-Config { param($c) $c.pausedUntil = $null; $c.overrideDate = $null } 'Automatic scheduling resumed.' }

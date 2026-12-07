@@ -25,8 +25,8 @@ last six days of that run, the WebView2 memory grew by **roughly half a gigabyte
 **Confirmed** (measured directly; data in [`evidence/`](evidence/)):
 
 - **Before and after a restart.** The largest WebView2 process under `Trade Secrets.exe` was 7,049 MB
-  of private memory before the restart and 165–166 MB for the first 30 minutes after it. Available RAM
-  went up by about 7.2 GB.
+  of private memory before the restart and 165–166 MB for the first 30 minutes after it. Windows' available-memory counter went up by
+  about 7.2 GB (I read that one live and didn't log it, so there's no raw data for it).
 - **It was real RAM, not just reserved memory.** In a 10-minute check before the restart, that
   process had about 7,030 MB private memory and about 6,610 MB working set.
 - **Daily growth.** The total for all WebView2 processes on my PC (hourly averages, all times UTC):
@@ -38,6 +38,8 @@ last six days of that run, the WebView2 memory grew by **roughly half a gigabyte
 
   After the restart the same total was 511 MB, so other apps account for roughly 0.35–0.5 GB of
   these numbers and the rest was Trade Secrets.
+- **Nothing external was touching the app.** My controller wasn't running yet during Dec 2–6, so
+  no tool was polling the status endpoint or using UI Automation on the window while it grew.
 
 **Estimates** (my extrapolation, not measured):
 
