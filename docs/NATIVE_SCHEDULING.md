@@ -119,5 +119,5 @@ The 2026 and 2027 dates are checked by the automated tests.
 |---|---|
 | Scheduling decisions: starts, retries, limits, overrides, crash and restart recovery, shutdown, cutoff, calendar, daylight saving | Automated tests against a mocked bot ([`tests/run-tests.ps1`](../tests/run-tests.ps1)) |
 | Pressing Start and Stop, closing the app, starting while minimized without stealing focus | Tested on my PC with the real app (v1.3.35) |
-| A full day with the current version (09:10 start, 16:10 shutdown) | Not observed yet |
+| A full day with the current version (09:10 start, 16:10 shutdown) | Observed Dec 7, 2026: started on the first attempt at 09:10 ET; stopped and closed (verified) at 16:10 ET |
 | Recovery from a real crash or PC restart | Not observed yet; no crash has happened |

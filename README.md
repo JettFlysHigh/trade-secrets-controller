@@ -93,8 +93,9 @@ Advanced options (retry limits, extra holidays) live in `config.json` in the dat
   the Start or Stop buttons or changes the status endpoint, the controller will stop acting rather than
   guess. You'll see "Status unavailable" or a failed start in Activity.
 - The scheduled task only runs while you're signed in to Windows, because the bot is a desktop app.
-- Automatic start and shutdown with this version haven't yet been observed over a full trading day.
-  The button handling was tested live with an earlier version.
+- A full trading day with this version has been observed (Dec 7, 2026): it started the bot at 09:10 ET on
+  the first attempt and stopped and closed it at 16:10 ET once idle. Crash and PC-restart recovery haven't
+  been seen live yet.
 
 ## For developers
 
