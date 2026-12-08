@@ -14,6 +14,11 @@ descended from `Trade Secrets.exe` (found through the parent-process chain), fro
 monitor. One sample before the restart and four in the 30 minutes after it. Command lines weren't
 recorded, so the process type wasn't captured.
 
+**`renderer-live-day-2026-12-07-utc.csv`**: the same counter from the same monitor, every 15 minutes
+through the first full scheduled session (Dec 7, 14:14 to 21:14 UTC, which is 09:14 to 16:14 ET). The
+controller opened the app at 09:10 ET and closed it at 16:10 ET; the last row is 0 because the app was
+closed by then.
+
 **Working-set check**: before the restart I sampled that process 21 times, 30 seconds apart. It
 held about 7,030 MB private memory and about 6,610 MB working set, so the memory really was in RAM.
 These raw samples aren't included.

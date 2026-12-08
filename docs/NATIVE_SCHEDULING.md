@@ -93,7 +93,8 @@ decision and exits.
   restart record, so the controller treats it as a manual close too.
 - **Two Trade Secrets windows open:** the controller leaves both alone and warns.
 - **Memory-triggered restarts during trading hours** exist but are off by default. The daily shutdown
-  already clears the memory without interrupting trading.
+  frees the memory each evening without interrupting trading. That limits the buildup to one session;
+  it doesn't fix the leak itself.
 - **One thing at a time:** scheduled runs and manual actions share a lock. Settings and state files are
   written atomically.
 - **Missed runs:** each run decides from the current time, so after sleep or a missed run the next one
@@ -119,5 +120,5 @@ The 2026 and 2027 dates are checked by the automated tests.
 |---|---|
 | Scheduling decisions: starts, retries, limits, overrides, crash and restart recovery, shutdown, cutoff, calendar, daylight saving | Automated tests against a mocked bot ([`tests/run-tests.ps1`](../tests/run-tests.ps1)) |
 | Pressing Start and Stop, closing the app, starting while minimized without stealing focus | Tested on my PC with the real app (v1.3.35) |
-| A full day with the current version (09:10 start, 16:10 shutdown) | Observed Dec 7, 2026: started on the first attempt at 09:10 ET; stopped and closed (verified) at 16:10 ET |
-| Recovery from a real crash or PC restart | Not observed yet; no crash has happened |
+| A full live trading day with the current version | Verified Dec 7, 2026: opened the app and started the bot at 09:10 ET on the first attempt (confirmed by the status); checked every 5 minutes, all "running, Waiting for Monitor Alerts"; stopped and closed (verified) at 16:10 ET once idle. Renderer 313 MB after the start, 460 MB before the close, released on close ([data](evidence/renderer-live-day-2026-12-07-utc.csv)) |
+| Recovery from a real crash or PC restart | Not verified live yet; neither has happened during a scheduled day. Covered by the automated tests only |

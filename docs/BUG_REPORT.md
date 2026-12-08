@@ -40,6 +40,10 @@ last six days of that run, the WebView2 memory grew by **roughly half a gigabyte
   these numbers and the rest was Trade Secrets.
 - **Nothing external was touching the app.** My controller wasn't running yet during Dec 2–6, so
   no tool was polling the status endpoint or using UI Automation on the window while it grew.
+- **It still grows within a single day.** On Dec 7 the bot ran one full session (started 09:10 ET,
+  closed 16:10 ET). The renderer was 313 MB after the start, held at about 320–345 MB until early
+  afternoon, then climbed steadily to 460 MB by 15:59 ET. Closing the app released it. The daily
+  shutdown keeps this from piling up across days, but the underlying growth is still there.
 
 **Estimates** (my extrapolation, not measured):
 
@@ -91,7 +95,8 @@ In case they're useful:
   their DOM rows too).
 - Making sure listeners, intervals and subscriptions are cleaned up on reconnect or re-render.
 - As a stopgap, reloading the page or recreating the WebView2 after the bot stops for the day. This is
-  what my controller effectively does by closing the app every evening.
+  what my controller effectively does by closing the app every evening. It caps the buildup at one
+  session; it doesn't remove the leak.
 
 ## Evidence
 
@@ -99,6 +104,8 @@ In case they're useful:
   Dec 1–7.
 - [`evidence/renderer-memory-samples.csv`](evidence/renderer-memory-samples.csv): the process before
   and after the restart.
+- [`evidence/renderer-live-day-2026-12-07-utc.csv`](evidence/renderer-live-day-2026-12-07-utc.csv): the
+  renderer every 15 minutes through one full scheduled session.
 - [`evidence/EVIDENCE.md`](evidence/EVIDENCE.md): how each number was collected.
 
 These contain only memory counters and timestamps. I didn't decompile, inspect or modify the app.

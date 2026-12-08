@@ -38,7 +38,8 @@ appears. More: [Settings](screenshots/settings.png) · [Activity](screenshots/ac
 
 Left running for about 13 days, Trade Secrets' WebView2 process reached about **7 GB** on my PC.
 Over the last six days it grew by roughly **0.4–0.6 GB per day**. Restarting the app brought it back
-to **165 MB** and freed about 7 GB of RAM. Shutting down every evening keeps it from building up.
+to **165 MB** and freed about 7 GB of RAM. Shutting down every evening stops it from piling up across days. That's a
+mitigation, not a fix: the leak is still there and still grows within each session.
 
 - [Excessive WebView2 memory growth during extended uptime](docs/BUG_REPORT.md): measurements,
   reproduction steps and evidence.
@@ -93,9 +94,12 @@ Advanced options (retry limits, extra holidays) live in `config.json` in the dat
   the Start or Stop buttons or changes the status endpoint, the controller will stop acting rather than
   guess. You'll see "Status unavailable" or a failed start in Activity.
 - The scheduled task only runs while you're signed in to Windows, because the bot is a desktop app.
-- A full trading day with this version has been observed (Dec 7, 2026): it started the bot at 09:10 ET on
-  the first attempt and stopped and closed it at 16:10 ET once idle. Crash and PC-restart recovery haven't
-  been seen live yet.
+- A full live trading day with this version went cleanly on Dec 7, 2026: it opened the app and started
+  the bot at 09:10 ET on the first attempt (verified through the status), checked it every 5 minutes
+  through the session, and stopped and closed it at 16:10 ET once idle (verified). The renderer was
+  313 MB after the start and 460 MB just before the close; closing the app released it.
+- Recovery from a real crash or a PC restart hasn't been verified live yet (neither has happened during
+  a scheduled day). It's covered by the automated tests only.
 
 ## For developers
 
