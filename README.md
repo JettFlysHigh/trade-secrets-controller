@@ -108,7 +108,7 @@ Advanced options (retry limits, extra holidays) live in `config.json` in the dat
 | [`src/ts-common.ps1`](src/ts-common.ps1) | Scheduling logic, calendar, status checks and UI Automation |
 | [`src/ts-scheduler.ps1`](src/ts-scheduler.ps1) | What the scheduled task runs; `-DryRun` shows the next decision without acting |
 | [`src/TradeSecretsControl.ps1`](src/TradeSecretsControl.ps1) | The control window (WPF, built into Windows) |
-| [`tests/run-tests.ps1`](tests/run-tests.ps1) | 60+ tests against a mocked bot, clock and status; no real app, brokerage or network |
+| [`tests/run-tests.ps1`](tests/run-tests.ps1) | 72 tests in CI (71 locally; the real install/uninstall test runs only in CI) against a mocked bot, clock and status; no real app, brokerage or network |
 | [`tools/measure-renderer.ps1`](tools/measure-renderer.ps1) | Read-only memory logger for reproducing the leak |
 | [`tools/render-screenshots.ps1`](tools/render-screenshots.ps1) | Regenerates the screenshots and checks for clipped text at 100/125/150 % |
 
