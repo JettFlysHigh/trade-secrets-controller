@@ -166,4 +166,5 @@ foreach ($s in $lnkPlan) {
   try { . (Join-Path $PSScriptRoot 'app-id.ps1'); Set-ShortcutAppId $s.Path 'TradeSecretsController.Control' } catch { "  (couldn't set the taskbar ID: $($_.Exception.Message))" }
   "shortcut: $($s.Path)"
 }
-"Done (version $version). Open `"Trade Secrets Control`" and turn on automatic scheduling."
+if ($c.enabled) { "Done (version $version). Automatic scheduling is on." }
+else { "Done (version $version). Open `"Trade Secrets Control`" and turn on automatic scheduling." }
