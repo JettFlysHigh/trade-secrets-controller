@@ -16,8 +16,13 @@ at my PC. I'm sharing it in case it's useful to the developers or to other users
 | ![Control window before the open](screenshots/before-open.png) | ![Control window while the bot is running](screenshots/running.png) | ![Control window paused for the day](screenshots/paused.png) |
 
 <sub>Rendered from the real control window code with simulated data, so no real account or session
-appears. More: [Settings](screenshots/settings.png) · [Activity](screenshots/activity.png) ·
-[150 % scaling](screenshots/running@150.png).</sub>
+appears. More states: [market closed](screenshots/closed.png) · [starting](screenshots/starting.png) ·
+[stopping](screenshots/stopping.png) · [problem](screenshots/error.png) · [Settings](screenshots/settings.png) ·
+[Activity](screenshots/activity.png) · [150 % scaling](screenshots/running@150.png).</sub>
+
+The window shows the bot and automatic scheduling as two separate statuses, the next automatic start or
+stop as a countdown over today's market session, and two separate controls: **Start/Stop bot** and
+**Pause/Resume schedule**.
 
 ## Features
 

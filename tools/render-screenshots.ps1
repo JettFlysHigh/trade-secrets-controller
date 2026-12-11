@@ -29,6 +29,14 @@ $scenarios = @(
   @{ name = 'paused'; window = 'Main'; fx = @{ now = '2026-12-07T11:05:00'; running = $false }
      cfg = @{ overrideDate = '2026-12-07' }; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T11:05:00'
        last = @{ at = '2026-12-07T11:03:12'; outcome = 'ok'; text = 'Bot stopped. Automation paused for today.' }; history = @(@{ at = '2026-12-07T11:03:12'; outcome = 'ok'; text = 'Bot stopped. Automation paused for today.' }) + $hist } }
+  @{ name = 'closed'; window = 'Main'; fx = @{ now = '2026-12-12T13:20:00'; running = $false }
+     cfg = @{}; state = @{ day = '2026-12-12'; lastRun = '2026-12-12T13:20:00'; last = $hist[1]; history = $hist } }
+  @{ name = 'starting'; window = 'Main'; fx = @{ now = '2026-12-07T09:10:20'; running = $true; started = $false; action = 'Loading' }
+     cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T09:10:00'; busy = @{ kind = 'start'; pid = $PID; at = '2026-12-07T09:10:02' }; last = $hist[1]; history = $hist } }
+  @{ name = 'stopping'; window = 'Main'; fx = @{ now = '2026-12-07T16:10:20'; running = $true; started = $true; action = 'Waiting for Monitor Alerts'; rendererMB = 2380 }
+     cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T16:10:00'; busy = @{ kind = 'stop'; pid = $PID; at = '2026-12-07T16:10:02' }; last = $hist[0]; history = $hist } }
+  @{ name = 'error'; window = 'Main'; fx = @{ now = '2026-12-07T10:42:00'; running = $true; status = 'unavailable'; rendererMB = 4310 }
+     cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T10:20:00'; last = $hist[5]; history = $hist } }
   @{ name = 'settings'; window = 'Settings'; fx = @{ now = '2026-12-07T10:42:00'; running = $false }; cfg = @{}; state = @{} }
   @{ name = 'activity'; window = 'Activity'; fx = @{ now = '2026-12-07T10:42:00'; running = $false }; cfg = @{}; state = @{ history = $hist } }
 )

@@ -292,61 +292,72 @@ function Get-Brush([string]$hex) { New-Object Windows.Media.SolidColorBrush ([Wi
 function Get-Colour([string]$hex) { [Windows.Media.ColorConverter]::ConvertFromString($hex) }
 $glyph = @{ ok = [string][char]0xE73E; warn = [string][char]0xE7BA; fail = [string][char]0xEA39; info = [string][char]0xE946; neutral = [string][char]0xE946; accent = [string][char]0xE946 }
 
-# ---------- main window ----------
-function New-InfoTile([string]$icon, [string]$label, [string]$valueName, [string]$subName, [string]$labelName) {
-  $ln = if ($labelName) { " x:Name=`"$labelName`"" } else { '' }
-  @"
-      <Border Style="{StaticResource Tile}">
-        <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <Border Style="{StaticResource IconBox}"><Path Style="{StaticResource TileIcon}" Data="$($Icons[$icon])"/></Border>
-          <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-            <TextBlock$ln Style="{StaticResource TileLabel}" Text="$label"/>
-            <TextBlock x:Name="$valueName" Style="{StaticResource TileValue}"/>
-            <TextBlock x:Name="$subName" Style="{StaticResource TileLabel}" Margin="0,1,0,0"/>
-          </StackPanel>
-        </Grid>
-      </Border>
-"@
-}
+# ---------- main window: session console ----------
+# Two status cells (bot | scheduling), the next automatic action as a countdown over a market-day strip,
+# two distinct controls (bot start/stop, scheduling pause/resume), then market, memory and last activity.
+$script:StripStart = 4.0; $script:StripEnd = 20.0; $script:StripW = 324.0   # strip covers 4 AM - 8 PM ET
 $mainXaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   Title="Trade Secrets Control" Width="384" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
   Background="$($Theme.Bg)" Foreground="$($Theme.Text)" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" SnapsToDevicePixels="True">
-  <StackPanel Margin="22,18,22,14">
-    <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Grid Width="60" Height="60" VerticalAlignment="Top">
-        <Ellipse x:Name="Halo" Margin="-8" Opacity="0">
-          <Ellipse.Fill><RadialGradientBrush><GradientStop x:Name="HaloA" Color="#553FB950" Offset="0.45"/><GradientStop x:Name="HaloB" Color="#003FB950" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
-        </Ellipse>
-        <Ellipse Stroke="#2A2F3B" StrokeThickness="1" Fill="$($Theme.S1)"/>
-        <Ellipse x:Name="Core" Margin="9">
-          <Ellipse.Fill><RadialGradientBrush GradientOrigin="0.35,0.3"><GradientStop x:Name="CoreA" Color="#4A505E" Offset="0"/><GradientStop x:Name="CoreB" Color="#2A2F3A" Offset="0.6"/><GradientStop x:Name="CoreC" Color="#1A1D24" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
-        </Ellipse>
-        <Path x:Name="OrbIcon" Width="20" Height="20" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="$($Icons.trend)"/>
-      </Grid>
-      <StackPanel Grid.Column="1" Margin="16,2,8,0" VerticalAlignment="Center">
-        <TextBlock x:Name="StatusTitle" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
-        <TextBlock x:Name="StatusSub" Margin="0,1,0,0" FontSize="12.5" Foreground="$($Theme.Text2)" TextWrapping="Wrap"/>
-        <WrapPanel Margin="0,4,0,0">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Ellipse x:Name="SchedDot" Width="8" Height="8" Margin="0,1,7,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="SchedValue" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center"/>
+  <StackPanel Margin="22,14,22,12">
+    <Border CornerRadius="10" BorderBrush="$($Theme.Line)" BorderThickness="1">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <StackPanel Margin="12,10,10,11">
+          <TextBlock Text="Bot" FontSize="11.5" Foreground="$($Theme.Text3)"/>
+          <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+            <Ellipse x:Name="BotDot" Width="8" Height="8" Margin="0,1,7,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="StatusTitle" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
           </StackPanel>
-          <Button x:Name="BtnPause" Style="{StaticResource Link}" Margin="4,0,0,0" VerticalAlignment="Center"/>
-        </WrapPanel>
-      </StackPanel>
-      <ToggleButton x:Name="Master" Grid.Column="2" Style="{StaticResource Master}" VerticalAlignment="Top" Margin="0,15,0,0" AutomationProperties.Name="Bot"/>
-    </Grid>
+          <TextBlock x:Name="StatusSub" FontSize="11.5" Foreground="$($Theme.Text2)" Margin="0,2,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Rectangle Grid.Column="1" Width="1" Fill="$($Theme.Line)"/>
+        <StackPanel Grid.Column="2" Margin="12,10,10,11">
+          <TextBlock Text="Scheduling" FontSize="11.5" Foreground="$($Theme.Text3)"/>
+          <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+            <Ellipse x:Name="SchedDot" Width="8" Height="8" Margin="0,1,7,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SchedValue" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </StackPanel>
+          <TextBlock x:Name="SchedSub" FontSize="11.5" Foreground="$($Theme.Text2)" Margin="0,2,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Grid>
+    </Border>
 
-    <Border x:Name="Banner" Margin="0,14,0,0" CornerRadius="8" Padding="12,9" Visibility="Collapsed">
+    <Border x:Name="Banner" Margin="0,10,0,0" CornerRadius="8" Padding="12,9" Visibility="Collapsed">
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <TextBlock x:Name="BannerIcon" FontFamily="{StaticResource IconFont}" FontSize="14" Margin="0,1,9,0" VerticalAlignment="Top"/>
         <TextBlock x:Name="BannerText" Grid.Column="1" FontSize="12.5" Foreground="$($Theme.Text)" TextWrapping="Wrap"/>
       </Grid>
     </Border>
+
+    <TextBlock x:Name="NextLabel" Margin="2,16,0,0" FontSize="12" Foreground="$($Theme.Text3)"/>
+    <WrapPanel Margin="1,0,0,0">
+      <TextBlock x:Name="NextCountdown" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="30" FontWeight="SemiBold" Margin="0,0,10,0" VerticalAlignment="Bottom"
+        Typography.NumeralAlignment="Tabular"/>
+      <TextBlock x:Name="NextValue" FontSize="13" Foreground="$($Theme.Text2)" VerticalAlignment="Bottom" Margin="0,0,0,6" TextWrapping="Wrap"/>
+    </WrapPanel>
+
+    <Canvas x:Name="Strip" Height="34" Width="$StripW" HorizontalAlignment="Left" Margin="0,8,0,0" ToolTip="Today in ET: market session, automatic start and stop, and now">
+      <Rectangle Canvas.Top="10" Width="$StripW" Height="6" RadiusX="3" RadiusY="3" Fill="$($Theme.SubtleHover)"/>
+      <Rectangle x:Name="StripSession" Canvas.Top="10" Height="6" RadiusX="3" RadiusY="3" Fill="#2C3D63"/>
+      <Rectangle x:Name="StripAuto" Canvas.Top="10" Height="6" RadiusX="3" RadiusY="3" Fill="{StaticResource AccentGrad}" Opacity="0.9"/>
+      <Rectangle x:Name="StripNow" Canvas.Top="4" Width="2" Height="18" RadiusX="1" RadiusY="1" Fill="#FFFFFF"/>
+      <TextBlock x:Name="StripLblA" Canvas.Top="19" FontSize="10.5" Foreground="$($Theme.Text3)"/>
+      <TextBlock x:Name="StripLblB" Canvas.Top="19" FontSize="10.5" Foreground="$($Theme.Text3)"/>
+    </Canvas>
+    <TextBlock x:Name="ClosedNote" Margin="2,6,0,0" FontSize="12" Foreground="$($Theme.Text2)" Visibility="Collapsed"/>
+
+    <Grid Margin="0,12,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Button x:Name="BtnBot" Style="{StaticResource Secondary}" Height="34">
+        <StackPanel Orientation="Horizontal"><TextBlock x:Name="BtnBotIcon" FontFamily="{StaticResource IconFont}" FontSize="12" Margin="0,1,8,0" VerticalAlignment="Center"/><TextBlock x:Name="BtnBotText" VerticalAlignment="Center"/></StackPanel>
+      </Button>
+      <Button x:Name="BtnPause" Grid.Column="2" Style="{StaticResource Secondary}" Height="34">
+        <StackPanel Orientation="Horizontal"><TextBlock x:Name="BtnPauseIcon" FontFamily="{StaticResource IconFont}" FontSize="12" Margin="0,1,8,0" VerticalAlignment="Center"/><TextBlock x:Name="BtnPauseText" VerticalAlignment="Center"/></StackPanel>
+      </Button>
+    </Grid>
 
     <Border x:Name="MsgPanel" Margin="0,10,0,0" CornerRadius="8" Padding="12,9" Visibility="Collapsed">
       <StackPanel>
@@ -358,62 +369,57 @@ $mainXaml = @"
       </StackPanel>
     </Border>
 
-    <Grid Margin="2,16,0,4">
-      <TextBlock Text="Today" FontSize="12.5" FontWeight="SemiBold" Foreground="$($Theme.Text2)" VerticalAlignment="Center"/>
-      <Button x:Name="BtnMenu" Style="{StaticResource Ghost}" Padding="6,5" HorizontalAlignment="Right" Margin="0,0,-6,0" ToolTip="Settings and more" AutomationProperties.Name="Settings and more">
-        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE713;"/>
-        <Button.ContextMenu>
-          <ContextMenu x:Name="Menu" Style="{StaticResource DarkMenu}">
-            <MenuItem x:Name="BtnSettings" Header="S_ettings" Style="{StaticResource DarkItem}"/>
-            <MenuItem x:Name="BtnActivity" Header="_Activity" Style="{StaticResource DarkItem}"/>
-            <MenuItem x:Name="BtnDetails" Header="_Details" Style="{StaticResource DarkItem}"/>
-          </ContextMenu>
-        </Button.ContextMenu>
+    <Rectangle Height="1" Fill="$($Theme.Line)" Margin="0,14,0,10"/>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="64"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <TextBlock Text="Market" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center"/>
+      <TextBlock x:Name="MarketValue" Grid.Column="1" FontSize="13" VerticalAlignment="Center"/>
+      <TextBlock x:Name="MarketSub" Grid.Column="2" FontSize="12" Foreground="$($Theme.Text2)" VerticalAlignment="Center" Margin="8,0,0,0"/>
+      <TextBlock Grid.Row="1" Text="Memory" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center" Margin="0,9,0,0"/>
+      <Grid x:Name="MemoryTrack" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Margin="0,9,0,0" Height="4" ToolTip="Trade Secrets page memory; the tick is the restart limit">
+        <Grid.ColumnDefinitions><ColumnDefinition x:Name="MemFill" Width="0*"/><ColumnDefinition x:Name="MemRest" Width="1*"/></Grid.ColumnDefinitions>
+        <Rectangle Grid.ColumnSpan="2" RadiusX="2" RadiusY="2" Fill="$($Theme.SubtleHover)"/>
+        <Rectangle x:Name="MemoryBar" RadiusX="2" RadiusY="2" Fill="$($Theme.Ok)"/>
+        <Grid Grid.ColumnSpan="2"><Grid.ColumnDefinitions><ColumnDefinition Width="4*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+          <Rectangle Width="1.5" Height="10" Margin="0,-3" HorizontalAlignment="Right" Fill="$($Theme.Text3)"/></Grid>
+      </Grid>
+      <TextBlock x:Name="MemoryOff" Grid.Row="1" Grid.Column="1" Margin="0,9,0,0" FontSize="13" Foreground="$($Theme.Text2)" Text="Not running" Visibility="Collapsed"/>
+      <TextBlock x:Name="MemoryValue" Grid.Row="1" Grid.Column="2" FontSize="12" Foreground="$($Theme.Text2)" VerticalAlignment="Center" Margin="8,9,0,0"/>
+      <TextBlock Grid.Row="2" Text="Last" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Top" Margin="0,9,0,0"/>
+      <TextBlock x:Name="LastValue" Grid.Row="2" Grid.Column="1" FontSize="13" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36"/>
+      <TextBlock x:Name="LastWhen" Grid.Row="2" Grid.Column="2" FontSize="12" Foreground="$($Theme.Text2)" Margin="8,9,0,0" VerticalAlignment="Top"/>
+    </Grid>
+
+    <Rectangle Height="1" Fill="$($Theme.Line)" Margin="0,12,0,6"/>
+    <Grid Margin="-14,0,-14,0">
+      <StackPanel Orientation="Horizontal">
+        <Button x:Name="BtnActivity" Style="{StaticResource Quiet}" Content="_Activity"/>
+        <Button x:Name="BtnSettings" Style="{StaticResource Quiet}" Content="S_ettings" Margin="2,0,0,0"/>
+      </StackPanel>
+      <Button x:Name="BtnDetails" Style="{StaticResource Quiet}" HorizontalAlignment="Right" ToolTip="Details" AutomationProperties.Name="Details">
+        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE712;"/>
       </Button>
     </Grid>
-    <UniformGrid Columns="2" Margin="-6,0,-6,0">
-$(New-InfoTile 'clock' '' 'NextValue' 'NextCountdown' 'NextLabel')
-$(New-InfoTile 'memory' 'Memory usage' 'MemoryValue' 'MemorySub')
-    </UniformGrid>
-    <StackPanel Margin="-6,0,-6,0">
-$(New-InfoTile 'calendar' 'Market today' 'MarketValue' 'MarketSub')
-$(New-InfoTile 'activity' 'Last activity' 'LastValue' 'LastWhen')
-    </StackPanel>
   </StackPanel>
 </Window>
 "@
 $script:W = New-TscWindow $mainXaml
 $script:E = @{}
-foreach ($n in 'Halo', 'HaloA', 'HaloB', 'Core', 'CoreA', 'CoreB', 'CoreC', 'OrbIcon', 'StatusTitle', 'StatusSub', 'Master', 'MemoryValue', 'MemorySub', 'Banner', 'BannerIcon', 'BannerText',
-  'SchedDot', 'SchedValue', 'NextLabel', 'NextValue', 'NextCountdown', 'MarketValue', 'MarketSub', 'LastValue', 'LastWhen', 'MsgPanel', 'MsgText', 'MsgButtons',
-  'MsgConfirm', 'MsgCancel', 'BtnPause', 'BtnMenu', 'Menu', 'BtnSettings', 'BtnActivity', 'BtnDetails') { $E[$n] = $W.FindName($n) }
+foreach ($n in 'BotDot', 'StatusTitle', 'StatusSub', 'SchedDot', 'SchedValue', 'SchedSub', 'Banner', 'BannerIcon', 'BannerText', 'NextLabel', 'NextCountdown', 'NextValue',
+  'Strip', 'StripSession', 'StripAuto', 'StripNow', 'StripLblA', 'StripLblB', 'ClosedNote', 'BtnBot', 'BtnBotIcon', 'BtnBotText', 'BtnPause', 'BtnPauseIcon', 'BtnPauseText',
+  'MsgPanel', 'MsgText', 'MsgButtons', 'MsgConfirm', 'MsgCancel', 'MarketValue', 'MarketSub', 'MemoryBar', 'MemoryValue', 'MemoryTrack', 'MemFill', 'MemRest', 'MemoryOff', 'LastValue', 'LastWhen',
+  'BtnActivity', 'BtnSettings', 'BtnDetails') { $E[$n] = $W.FindName($n) }
 [Windows.Automation.AutomationProperties]::SetName($E.StatusTitle, 'Bot status')
-[Windows.Automation.AutomationProperties]::SetName($E.MemoryValue, 'Memory usage')
-$E.MemoryValue.ToolTip = 'Private memory of the Trade Secrets page (its WebView2 renderer)'
+[Windows.Automation.AutomationProperties]::SetName($E.SchedValue, 'Scheduling')
+[Windows.Automation.AutomationProperties]::SetName($E.NextCountdown, 'Time until the next automatic action')
 try { [Windows.Automation.AutomationProperties]::SetLiveSetting($E.StatusTitle, 'Polite'); [Windows.Automation.AutomationProperties]::SetLiveSetting($E.MsgText, 'Polite') } catch { }
+$E.MemoryValue.ToolTip = 'Private memory of the Trade Secrets page (its WebView2 renderer)'
 
-# Orb colours per status tone: highlight, body, rim, halo.
-$script:OrbTones = @{
-  ok      = @('#8BE7A8', '#2EA043', '#0E3B1C', '#553FB950')
-  accent  = @('#7FA6FF', '#2F6FE4', '#0B1E57', '#552F6FE4')
-  warn    = @('#F7CD7C', '#C98A1B', '#4A3209', '#40E3A93B')
-  fail    = @('#FFA79E', '#D9483B', '#4A1512', '#40F2675B')
-  neutral = @('#4A505E', '#2A2F3A', '#1A1D24', '#00000000')
-}
-function Set-Orb([string]$tone) {
-  $c = $OrbTones[$tone]; if (-not $c) { $c = $OrbTones.neutral }
-  $E.CoreA.Color = Get-Colour $c[0]; $E.CoreB.Color = Get-Colour $c[1]; $E.CoreC.Color = Get-Colour $c[2]
-  $E.HaloA.Color = Get-Colour $c[3]; $hb = Get-Colour $c[3]; $hb.A = 0; $E.HaloB.Color = $hb
-  $lit = $tone -ne 'neutral'
-  $E.OrbIcon.Stroke = Get-Brush $(if ($lit) { '#FFFFFF' } else { '#8A92A3' })
-  $E.Halo.Opacity = if ($lit) { 1 } else { 0 }
-  if ($tone -eq 'accent' -and $Dur -ne '0:0:0') {   # gentle pulse while starting or stopping
-    $pl = New-Object Windows.Media.Animation.DoubleAnimation 0.45, 1.0, ([Windows.Duration][TimeSpan]::FromSeconds(0.8)); $pl.AutoReverse = $true
-    $pl.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever; $E.Core.BeginAnimation([Windows.UIElement]::OpacityProperty, $pl)
-  } else { $E.Core.BeginAnimation([Windows.UIElement]::OpacityProperty, $null); $E.Core.Opacity = 1 }
-}
-
-$script:Data = $null; $script:NextAt = $null; $script:Op = $null; $script:ConfirmAt = $null; $script:Syncing = $false
+$script:Data = $null; $script:NextAt = $null; $script:Op = $null; $script:ConfirmAt = $null
+$script:BotAction = $null; $script:PauseAction = $null
+$ci0 = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+function Format-Short([datetime]$t) { $t.ToString('h:mm', $ci0) }
 function Show-Message([string]$text, [string]$tone = 'neutral', [switch]$Confirm) {
   if (-not $text) { $E.MsgPanel.Visibility = 'Collapsed'; return }
   $E.MsgText.Text = $text
@@ -422,42 +428,121 @@ function Show-Message([string]$text, [string]$tone = 'neutral', [switch]$Confirm
   $E.MsgPanel.Visibility = 'Visible'
 }
 function Update-Countdown {
-  if (-not $NextAt) { $E.NextCountdown.Visibility = 'Collapsed'; return }
-  $d = $NextAt - (Get-TsNowET)
-  $E.NextCountdown.Text = if ($d.TotalSeconds -le 0) { 'due now' } else { 'in ' + (Format-TsDuration $d) }
-  $E.NextCountdown.Visibility = 'Visible'
+  $now = Get-TsNowET
+  if ($NextAt) {
+    $d = $NextAt - $now
+    $E.NextCountdown.Text = if ($d.TotalSeconds -le 0) { 'Due now' } elseif ($d.TotalMinutes -lt 1) { '< 1m' } elseif ($d.TotalHours -lt 1) { '{0}m' -f [math]::Ceiling($d.TotalMinutes) } elseif ($d.TotalHours -lt 24) { '{0}h {1:00}m' -f [math]::Floor($d.TotalHours), $d.Minutes } else { '{0}d {1}h' -f [math]::Floor($d.TotalDays), $d.Hours }
+  }
+  if ($E.Strip.Visibility -eq 'Visible') { Set-StripX $E.StripNow $now 1 }
 }
-function Set-Master([bool]$on, [bool]$enabled) {
-  $script:Syncing = $true; $E.Master.IsChecked = $on; $script:Syncing = $false
-  $E.Master.IsEnabled = $enabled
-  $E.Master.ToolTip = if ($on) { 'Stop the bot once it isn''t processing an alert or trade, then close Trade Secrets. Automatic scheduling stays paused until the next trading day.' } else { 'Open Trade Secrets if needed and start the bot' }
+function Get-StripX([datetime]$t) {
+  $h = ($t - $t.Date).TotalHours; [math]::Max(0.0, [math]::Min(1.0, ($h - $StripStart) / ($StripEnd - $StripStart))) * $StripW
+}
+function Set-StripX($el, [datetime]$t, [double]$offset) { [Windows.Controls.Canvas]::SetLeft($el, (Get-StripX $t) - $offset) }
+function Set-Strip($v) {
+  $E.Strip.Visibility = 'Visible'; $E.ClosedNote.Visibility = 'Collapsed'
+  if (-not $v.SessionOpen) {
+    foreach ($el in $E.StripSession, $E.StripAuto, $E.StripLblB) { $el.Visibility = 'Collapsed' }
+    $E.StripLblA.Text = 'No market session today'; [Windows.Controls.Canvas]::SetLeft($E.StripLblA, 0)
+    Set-StripX $E.StripNow $v.NowET 1; return
+  }
+  foreach ($el in $E.StripSession, $E.StripLblB) { $el.Visibility = 'Visible' }
+  $o = Get-StripX $v.SessionOpen; $c = Get-StripX $v.SessionClose
+  [Windows.Controls.Canvas]::SetLeft($E.StripSession, $o); $E.StripSession.Width = [math]::Max(2, $c - $o)
+  $auto = [bool]$v.AutoStartAt
+  $E.StripAuto.Visibility = if ($auto) { 'Visible' } else { 'Collapsed' }
+  $E.StripAuto.Opacity = if ($v.Scheduling -eq 'On') { 0.95 } else { 0.3 }
+  if ($auto) { $a = Get-StripX $v.AutoStartAt; $b = Get-StripX $v.AutoStopAt
+    [Windows.Controls.Canvas]::SetLeft($E.StripAuto, $a); $E.StripAuto.Width = [math]::Max(2, $b - $a); $E.StripAuto.Height = 2; [Windows.Controls.Canvas]::SetTop($E.StripAuto, 12) }
+  # Labels: session open/close, plus the auto start/stop when scheduling is on.
+  $E.StripLblA.Text = if ($auto) { "Start $(Format-Short $v.AutoStartAt)" } else { "Open $(Format-Short $v.SessionOpen)" }
+  $E.StripLblB.Text = if ($auto) { "Stop $(Format-Short $v.AutoStopAt)" } else { "Close $(Format-Short $v.SessionClose)" + $(if ($v.SessionEarly) { ' (early)' }) }
+  $E.StripLblA.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $E.StripLblB.Measure([Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity))
+  $xa = if ($auto) { Get-StripX $v.AutoStartAt } else { $o }; $xb = if ($auto) { Get-StripX $v.AutoStopAt } else { $c }
+  [Windows.Controls.Canvas]::SetLeft($E.StripLblA, [math]::Max(0.0, $xa - $E.StripLblA.DesiredSize.Width / 2))
+  [Windows.Controls.Canvas]::SetLeft($E.StripLblB, [math]::Min($StripW - $E.StripLblB.DesiredSize.Width, $xb - $E.StripLblB.DesiredSize.Width / 2))
+  Set-StripX $E.StripNow $v.NowET 1
 }
 function Update-View($data) {
   $script:Data = $data; $v = $data.View
-  Set-Orb $v.StatusTone; $E.StatusTitle.Text = $v.StatusTitle
+  # Bot cell
+  $E.BotDot.Fill = Get-ToneBrush $v.StatusTone; $E.StatusTitle.Text = $v.StatusTitle
   $E.StatusSub.Text = $v.StatusSub; $E.StatusSub.Visibility = if ($v.StatusSub) { 'Visible' } else { 'Collapsed' }
-  $E.MemoryValue.Text = $v.Memory; $E.MemoryValue.Foreground = if ($v.MemoryTone -eq 'warn') { Get-ToneBrush 'warn' } else { Get-Brush $Theme.Text }
-  $E.MemorySub.Text = if ($v.MemoryTone -eq 'warn') { 'Above the restart limit' } else { '' }; $E.MemorySub.Visibility = if ($E.MemorySub.Text) { 'Visible' } else { 'Collapsed' }
+  # Scheduling cell: the one place a pause is shown (no duplicate banner).
   $E.SchedDot.Fill = Get-ToneBrush $v.SchedulingTone
-  $E.SchedValue.Text = if ($v.Scheduling -eq 'Paused for today') { 'Paused for today' } else { 'Scheduling ' + "$($v.Scheduling)".ToLower() }
-  $E.NextLabel.Text = $v.NextLabel; $E.NextValue.Text = $v.NextValue; $script:NextAt = $v.NextAtET; Update-Countdown
-  $E.MarketValue.Text = $v.Market; $E.MarketSub.Visibility = 'Collapsed'
-  $E.LastValue.Text = $v.Last; $E.LastValue.ToolTip = $v.Last
+  $c = $data.Config
+  switch ($v.Scheduling) {
+    'On' { $E.SchedValue.Text = 'On'; $E.SchedSub.Text = 'Trading days, automatic' }
+    'Off' { $E.SchedValue.Text = 'Off'; $E.SchedSub.Text = 'Manual start and stop' }
+    'Paused' { $E.SchedValue.Text = 'Paused'; $E.SchedSub.Text = $(if ($c.pausedUntil) { 'Until ' + ([datetime]$c.pausedUntil).ToString('ddd h:mm tt', $ci0) } else { 'Temporarily' }) }
+    'Paused for today' { $E.SchedValue.Text = 'Paused today'; $E.SchedSub.Text = 'Resumes next trading day' }
+    default { $E.SchedValue.Text = "$($v.Scheduling)"; $E.SchedSub.Text = 'Settings need attention' }
+  }
+  $stale = $v.Banner -like "*hasn't run*" -or $v.Banner -like '*disabled in Task Scheduler*' -or $v.Banner -like "*isn't installed*"
+  if ($stale -and $v.Scheduling -eq 'On') {
+    $E.SchedDot.Fill = Get-ToneBrush 'warn'; $E.SchedValue.Text = 'Not checking'
+    $E.SchedSub.Text = if ($data.State -and $data.State.lastRun) { 'Last check ' + ([datetime]$data.State.lastRun).ToString('h:mm tt', $ci0) } else { 'Scheduler not set up' }
+  }
+  # Next automatic action
+  $script:NextAt = $v.NextAtET
+  if ($v.StatusTone -eq 'accent' -or $Op) {
+    $script:NextAt = $null; $E.NextLabel.Text = 'In progress'; $E.NextCountdown.Visibility = 'Collapsed'
+    $E.NextValue.Text = if ("$($v.StatusTitle)$($Op.Action)" -match 'Start') { 'Starting the bot…' } else { 'Stopping the bot once it isn''t handling an alert or trade…' }
+  } elseif ($v.NextAtET) {
+    $E.NextLabel.Text = if ($v.Scheduling -like 'Paused*') { 'Scheduling resumes' } elseif ($stale) { "$($v.NextLabel) (scheduler not checking)" } else { $v.NextLabel }
+    $E.NextValue.Text = $v.NextValue; $E.NextCountdown.Visibility = 'Visible'
+  } else {
+    $E.NextLabel.Text = 'Next automatic action'; $E.NextCountdown.Visibility = 'Collapsed'
+    $E.NextValue.Text = if ($v.Scheduling -eq 'Off') { 'None. Scheduling is off.' } else { "$($v.NextValue)" }
+  }
+  Set-Strip $v; Update-Countdown
+  # Market, memory, last
+  $mk = "$($v.Market)" -split '\s+·\s+', 2
+  $E.MarketValue.Text = $mk[0]; $E.MarketValue.Foreground = if ($v.MarketTone -eq 'ok') { Get-ToneBrush 'ok' } else { Get-Brush $Theme.Text }
+  $E.MarketSub.Text = if ($mk.Count -gt 1) { $mk[1] -replace ' · early close', ' · early close' } else { '' }
+  if (-not $v.SessionOpen) { $E.MarketValue.Text = 'Closed today'; $E.MarketSub.Text = "$($v.ClosedReason)" }
+  $E.MemoryValue.Text = $v.Memory
+  $lim = [math]::Max(1, [double]$v.MemoryLimitMB); $scale = $lim * 1.25
+  if ($v.MemoryMB) {
+    $E.MemoryTrack.Visibility = 'Visible'; $E.MemoryOff.Visibility = 'Collapsed'
+    $fr = [math]::Max(0.015, [math]::Min(1.0, $v.MemoryMB / $scale))
+    $E.MemFill.Width = New-Object Windows.GridLength($fr, 'Star'); $E.MemRest.Width = New-Object Windows.GridLength((1 - $fr + 0.0001), 'Star')
+  } else { $E.MemoryTrack.Visibility = 'Collapsed'; $E.MemoryOff.Visibility = 'Visible'; $E.MemoryValue.Text = '' }
+  $E.MemoryBar.Fill = Get-ToneBrush $(if ($v.MemoryTone -eq 'warn') { 'warn' } else { 'ok' })
+  if ($v.MemoryTone -eq 'warn') { $E.MemoryValue.Foreground = Get-ToneBrush 'warn'; $E.MemoryValue.Text = "$($v.Memory) · over limit" } else { $E.MemoryValue.Foreground = Get-Brush $Theme.Text2 }
+  $first = ("$($v.Last)" -split '(?<=[.!?:])\s+', 2)[0]; $E.LastValue.Text = $first -replace '[.:]$', ''; $E.LastValue.ToolTip = $v.Last
   $E.LastValue.Foreground = if ($v.LastTone -in 'warn', 'fail') { Get-ToneBrush $v.LastTone } else { Get-Brush $Theme.Text }
-  $E.LastWhen.Text = $v.LastWhen; $E.LastWhen.Visibility = if ($v.LastWhen) { 'Visible' } else { 'Collapsed' }
-  # The "paused for today" note only repeats the scheduling line under the title, so it isn't shown twice.
-  if ($v.Banner -and -not ($v.Scheduling -eq 'Paused for today' -and $v.BannerTone -ne 'fail' -and $v.Banner -like 'Automation paused for today*')) {
+  $E.LastWhen.Text = ("$($v.LastWhen)" -replace ' ET$', '')
+  # Banner: only real problems (a pause is already shown in the Scheduling cell).
+  $isPauseNote = $v.Banner -like 'Automation paused*'
+  if ($v.Banner -and -not $isPauseNote) {
     $E.Banner.Visibility = 'Visible'; $E.BannerText.Text = $v.Banner
     $E.BannerIcon.Text = $glyph[$v.BannerTone]; $E.BannerIcon.Foreground = Get-ToneBrush $v.BannerTone
     $E.Banner.Background = Get-Brush $(if ($v.BannerTone -eq 'fail') { $Theme.FailBg } else { $Theme.WarnBg })
   } else { $E.Banner.Visibility = 'Collapsed' }
-  # Master switch = "the bot is running". On -> Stop, off -> Start; disabled while busy or when that action isn't possible.
-  $idle = -not $Op
+  # Bot control: Start when it isn't running/started, Stop when it is.
   $running = [bool]($data.Status -and $data.Status.Valid -and $data.Status.Started)
-  if ($Op) { Set-Master ($Op.Action -eq 'Start') $false }
-  else { Set-Master $running ($idle -and $(if ($running) { $v.CanStop } else { $v.CanStart })) }
-  $E.BtnPause.Content = $(switch ($v.PauseText) { 'Turn on' { 'Turn _on' } 'Resume' { '_Resume' } default { '_Pause' } }); $E.BtnPause.IsEnabled = $v.CanPause
-  $E.BtnPause.ToolTip = switch ($v.PauseText) { 'Pause' { 'Pause automatic scheduling for 24 hours' } 'Resume' { 'Resume automatic scheduling now. During trading hours the bot may be started again within 5 minutes.' } 'Turn on' { 'Turn on automatic scheduling' } default { $null } }
+  if ($Op -or $v.StatusTone -eq 'accent') {
+    $opAct = if ($Op) { $Op.Action } elseif ($v.StatusTitle -like 'Start*' -or $v.StatusTitle -like 'Restart*') { 'Start' } else { 'Stop' }
+    $script:BotAction = $null; $E.BtnBot.IsEnabled = $true; $E.BtnBot.IsHitTestVisible = $false; $E.BtnBot.Focusable = $false; $E.BtnBot.Style = $W.FindResource('Secondary')
+    $E.BtnBotIcon.Text = [string][char]0xE895; $E.BtnBotText.Text = $(if ($opAct -eq 'Start') { 'Starting…' } else { 'Stopping…' })
+  } elseif ($running -or ($v.CanStop -and -not $v.CanStart)) {
+    $script:BotAction = 'Stop'; $E.BtnBot.IsHitTestVisible = $true; $E.BtnBot.Focusable = $true; $E.BtnBot.IsEnabled = [bool]$v.CanStop; $E.BtnBot.Style = $W.FindResource('Secondary')
+    $E.BtnBotIcon.Text = [string][char]0xE71A; $E.BtnBotText.Text = 'Stop bot'
+    $E.BtnBot.ToolTip = 'Stop the bot once it isn''t handling an alert or trade, then close Trade Secrets. Scheduling stays paused until the next trading day.'
+  } else {
+    $script:BotAction = 'Start'; $E.BtnBot.IsHitTestVisible = $true; $E.BtnBot.Focusable = $true; $E.BtnBot.IsEnabled = [bool]$v.CanStart; $E.BtnBot.Style = $W.FindResource($(if ($v.CanStart) { 'Primary' } else { 'Secondary' }))
+    $E.BtnBotIcon.Text = [string][char]0xE768; $E.BtnBotText.Text = 'Start bot'
+    $E.BtnBot.ToolTip = 'Open Trade Secrets if needed and start the bot'
+  }
+  # Scheduling control
+  $script:PauseAction = $v.PauseText; $E.BtnPause.IsEnabled = [bool]$v.CanPause
+  switch ($v.PauseText) {
+    'Turn on' { $E.BtnPauseIcon.Text = [string][char]0xE823; $E.BtnPauseText.Text = 'Turn on schedule'; $E.BtnPause.ToolTip = 'Start and stop the bot automatically on trading days' }
+    'Resume' { $E.BtnPauseIcon.Text = [string][char]0xE768; $E.BtnPauseText.Text = 'Resume schedule'; $E.BtnPause.ToolTip = 'Resume automatic scheduling now. During trading hours the bot may be started again within 5 minutes.' }
+    default { $E.BtnPauseIcon.Text = [string][char]0xE769; $E.BtnPauseText.Text = 'Pause schedule'; $E.BtnPause.ToolTip = 'Pause automatic scheduling for 24 hours. The bot keeps its current state.' }
+  }
+  [Windows.Automation.AutomationProperties]::SetName($E.BtnBot, $E.BtnBotText.Text); [Windows.Automation.AutomationProperties]::SetName($E.BtnPause, $E.BtnPauseText.Text)
 }
 
 # ---------- background refresh ----------
@@ -478,9 +563,9 @@ function Receive-Refresh {
   try { $r = $Bg.EndInvoke($BgHandle); if ($r.Count) { Update-View $r[0] } else { throw 'no data' } }
   catch {
     # Never keep showing an old (possibly healthy) state that can no longer be verified.
-    Set-Orb 'warn'; $E.StatusTitle.Text = 'Status unavailable'
+    $E.BotDot.Fill = Get-ToneBrush 'warn'; $E.StatusTitle.Text = 'Status unavailable'
     $E.StatusSub.Text = "Couldn't refresh: $($_.Exception.Message)"; $E.StatusSub.Visibility = 'Visible'; $E.MemoryValue.Text = '—'
-    $E.Master.IsEnabled = $false
+    $E.BtnBot.IsEnabled = $false
   }
   $script:BgHandle = $null
 }
@@ -494,7 +579,8 @@ function Start-Operation([string]$Action) {
   $p = Start-Process -FilePath "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $args2 -WindowStyle Hidden -PassThru -RedirectStandardOutput $out
   $null = $p.Handle   # keep a handle open, otherwise ExitCode is empty once the process has exited
   $script:Op = @{ Process = $p; Action = $Action; Out = $out; At = Get-Date }
-  Set-Master ($Action -eq 'Start') $false; Set-Orb 'accent'
+  $E.BtnBot.IsEnabled = $false; $E.BtnBotIcon.Text = [string][char]0xE895; $E.BtnBotText.Text = $(if ($Action -eq 'Start') { 'Starting…' } else { 'Stopping…' })
+  $E.BotDot.Fill = Get-ToneBrush 'accent'
   Start-Refresh -Fresh
 }
 function Receive-Operation {
@@ -522,10 +608,7 @@ function Set-Config([scriptblock]$change, [string]$done) {
   Start-Refresh -Fresh
 }
 
-# Checked/Unchecked (not Click) so mouse, keyboard and screen-reader toggles all act; ignored while the view syncs it.
-$E.Master.Add_Checked({ if (-not $script:Syncing) { Start-Operation 'Start' } })
-$E.Master.Add_Unchecked({ if (-not $script:Syncing) { Start-Operation 'Stop' } })
-$E.BtnMenu.Add_Click({ $E.Menu.PlacementTarget = $E.BtnMenu; $E.Menu.Placement = 'Bottom'; $E.Menu.IsOpen = $true })
+$E.BtnBot.Add_Click({ if ($script:BotAction) { Start-Operation $script:BotAction } })
 $E.MsgConfirm.Add_Click({
   # A confirmation older than 30 s is based on an old reading: check again instead of forcing.
   if ($script:ConfirmAt -and ((Get-Date) - $script:ConfirmAt).TotalSeconds -le 30) { Start-Operation 'StopForce' } else { Start-Operation 'Stop' }
@@ -547,57 +630,133 @@ $E.BtnPause.Add_Click({
 })
 
 # ---------- secondary windows ----------
+$script:ComboStyle = @"
+  <Style TargetType="ComboBox">
+    <Setter Property="Foreground" Value="$($Theme.Text)"/><Setter Property="FontSize" Value="13"/><Setter Property="Height" Value="32"/>
+    <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/><Setter Property="MaxDropDownHeight" Value="240"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ComboBox">
+        <Grid>
+          <ToggleButton x:Name="Tg" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+            <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+              <Border x:Name="B" Background="$($Theme.Subtle)" BorderBrush="#2E3440" BorderThickness="1" CornerRadius="6">
+                <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="$($Theme.Text2)" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"/>
+              </Border>
+              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="$($Theme.SubtleHover)"/></Trigger></ControlTemplate.Triggers>
+            </ControlTemplate></ToggleButton.Template>
+          </ToggleButton>
+          <Border x:Name="Ring" CornerRadius="6" BorderThickness="1.5" BorderBrush="Transparent" IsHitTestVisible="False"/>
+          <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0,28,0" TextBlock.Foreground="$($Theme.Text)"/>
+          <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
+            <Border Background="#1F232B" BorderBrush="#323845" BorderThickness="1" CornerRadius="6" Margin="0,2,0,0" Padding="2"
+              MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+              <ScrollViewer><StackPanel IsItemsHost="True"/></ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
+        <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="$($Theme.Focus)"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="$($Theme.Text)"/><Setter Property="FontSize" Value="13"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ComboBoxItem">
+        <Border x:Name="B" Background="Transparent" CornerRadius="4" Padding="9,5"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="B" Property="Background" Value="#2A2F3A"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="#243150"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Section" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="11.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="#9FB4FF"/><Setter Property="Margin" Value="0,22,0,2"/>
+  </Style>
+"@
+$script:styles = $styles.Replace('</ResourceDictionary>', $ComboStyle + '</ResourceDictionary>')
+function New-TimeItems([string]$from, [string]$to, [string]$current) {
+  # 5-minute steps, shown as 12-hour times; the stored value stays 'HH:mm'. A non-grid current value is kept.
+  $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US'); $list = New-Object Collections.Generic.List[object]
+  $t = [datetime]::Today.Add([timespan]::Parse($from)); $end = [datetime]::Today.Add([timespan]::Parse($to))
+  $vals = New-Object Collections.Generic.List[string]
+  while ($t -le $end) { $vals.Add($t.ToString('HH:mm')); $t = $t.AddMinutes(5) }
+  if ($current -and -not $vals.Contains($current)) { $vals.Add($current); $vals.Sort() }
+  foreach ($v in $vals) { $it = New-Object Windows.Controls.ComboBoxItem; $it.Content = ([datetime]::Today.Add([timespan]::Parse($v))).ToString('h:mm tt', $ci); $it.Tag = $v; $list.Add($it) }
+  $list
+}
+function Set-ComboItems($cb, $items, [string]$current) { foreach ($i in $items) { [void]$cb.Items.Add($i); if ("$($i.Tag)" -eq $current) { $cb.SelectedItem = $i } } }
+function Get-LocalHint([string]$hhmm) {
+  try { $et = (Get-TsNowET).Date.Add([timespan]::Parse($hhmm)); $l = ConvertTo-TsLocal $et
+    if ($l -ne $et) { return $l.ToString('h:mm tt', [Globalization.CultureInfo]::GetCultureInfo('en-US')) + ' your time' } } catch { }
+  ''
+}
 function Show-Settings([switch]$NoDialog) {
   $c = try { Get-TsConfig } catch { ConvertTo-TsConfig $null }
+  $row = { param($name, $label, $help, $control)
+@"
+    <Grid Margin="0,8,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="124"/></Grid.ColumnDefinitions>
+      <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+        <TextBlock Text="$label" FontSize="13" Foreground="$($Theme.Text)"/>
+        <TextBlock x:Name="${name}Help" Text="$help" FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0"/>
+      </StackPanel>
+      $control
+    </Grid>
+"@ }
   $x = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-  Title="Settings - Trade Secrets Control" Width="456" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+  Title="Settings - Trade Secrets Control" Width="440" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
   Background="$($Theme.Bg)" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <StackPanel Margin="22,18,22,16">
-    <TextBlock Text="Settings" FontSize="18" FontWeight="SemiBold" Foreground="$($Theme.Text)"/>
-    <TextBlock Text="All times are US Eastern (ET). Market holidays and early closes are handled automatically." FontSize="12" Foreground="$($Theme.Text2)" TextWrapping="Wrap" Margin="0,4,0,12"/>
-    <CheckBox x:Name="Enabled" Content="Automatic scheduling" Margin="0,0,0,8"/>
-    <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="88"/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-      <TextBlock Style="{StaticResource SetLabel}" Text="Automatic start time"/>
-      <TextBox x:Name="Launch" Grid.Column="1" Margin="0,6,0,0" VerticalAlignment="Top" ToolTip="24-hour time, ET (for example 09:10)"/>
-      <TextBlock Grid.Row="1" Style="{StaticResource SetLabel}" Text="Latest automatic start"/>
-      <TextBox x:Name="LastLaunch" Grid.Row="1" Grid.Column="1" Margin="0,6,0,0" VerticalAlignment="Top" ToolTip="24-hour time, ET. No automatic starts or restarts after this."/>
-      <StackPanel Grid.Row="2" Margin="0,0,12,0">
-        <TextBlock Style="{StaticResource SetLabel}" Text="Shutdown delay after market close (minutes)"/>
-        <TextBlock Style="{StaticResource SetHelp}" Text="The bot is shut down once it's idle, meaning it isn't processing an alert or trade. PC inactivity doesn't matter."/>
-      </StackPanel>
-      <TextBox x:Name="CloseAfter" Grid.Row="2" Grid.Column="1" Margin="0,6,0,0" VerticalAlignment="Top"/>
-      <StackPanel Grid.Row="3" Margin="0,0,12,0">
-        <TextBlock Style="{StaticResource SetLabel}" Text="Shutdown attempt cutoff"/>
-        <TextBlock Style="{StaticResource SetHelp}" Text="If the bot is still busy at this time, leave it running and notify me."/>
-      </StackPanel>
-      <TextBox x:Name="GiveUp" Grid.Row="3" Grid.Column="1" Margin="0,6,0,0" VerticalAlignment="Top" ToolTip="24-hour time, ET (for example 19:00)"/>
-    </Grid>
-    <CheckBox x:Name="MemRestart" Margin="0,16,0,0" Content="Allow memory-triggered restarts during trading hours"/>
-    <TextBlock Style="{StaticResource SetHelp}" Margin="24,2,0,0" Text="Off by default. The daily shutdown normally clears accumulated memory without interrupting trading. When on, the bot is only restarted while idle."/>
+    <TextBlock Text="All times are US Eastern (ET). Holidays and early closes are handled automatically." FontSize="12" Foreground="$($Theme.Text2)" TextWrapping="Wrap"/>
+
+    <TextBlock Style="{StaticResource Section}" Text="Automatic scheduling"/>
+    <CheckBox x:Name="Enabled" Margin="0,4,0,0" AutomationProperties.Name="Automatic scheduling">
+      <StackPanel><TextBlock Text="Start and stop automatically" FontSize="13"/><TextBlock Text="On trading days only" FontSize="11.5" Foreground="$($Theme.Text3)" Margin="0,2,0,0"/></StackPanel>
+    </CheckBox>
+$(& $row 'Launch' 'Start time' '' '<ComboBox x:Name="Launch" Grid.Column="1" AutomationProperties.Name="Start time, ET"/>')
+$(& $row 'LastLaunch' 'No starts after' 'No automatic starts or restarts after this time' '<ComboBox x:Name="LastLaunch" Grid.Column="1" AutomationProperties.Name="Latest start, ET"/>')
+
+    <TextBlock Style="{StaticResource Section}" Text="Shutdown"/>
+$(& $row 'CloseAfter' 'Wait after the close' 'Then stop once the bot is idle, never during an alert or trade' '<ComboBox x:Name="CloseAfter" Grid.Column="1" AutomationProperties.Name="Stop after the close, minutes"/>')
+$(& $row 'GiveUp' 'Shutdown deadline' 'Still busy by then? It keeps running and you are notified' '<ComboBox x:Name="GiveUp" Grid.Column="1" AutomationProperties.Name="Stop trying at, ET"/>')
+
+    <TextBlock Style="{StaticResource Section}" Text="Memory"/>
+    <CheckBox x:Name="MemRestart" Margin="0,4,0,0" AutomationProperties.Name="Restart when memory is high during trading hours">
+      <StackPanel><TextBlock Text="Restart when memory is high" FontSize="13"/>
+        <TextBlock x:Name="MemHelp" FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+    </CheckBox>
+
     <TextBlock x:Name="Error" FontSize="12.5" Foreground="$($Theme.Fail)" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-      <Button x:Name="Save" Style="{StaticResource Primary}" Width="96" Content="_Save" IsDefault="True"/>
-      <Button x:Name="Cancel" Style="{StaticResource Secondary}" Width="96" Margin="8,0,0,0" Content="_Cancel" IsCancel="True"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+      <Button x:Name="Cancel" Style="{StaticResource Secondary}" Width="92" Content="_Cancel" IsCancel="True"/>
+      <Button x:Name="Save" Style="{StaticResource Primary}" Width="92" Margin="8,0,0,0" Content="_Save" IsDefault="True"/>
     </StackPanel>
   </StackPanel>
 </Window>
 "@
-  $sw = New-TscWindow $x; $f = @{}; foreach ($n in 'Enabled', 'Launch', 'LastLaunch', 'CloseAfter', 'GiveUp', 'MemRestart', 'Error', 'Save', 'Cancel') { $f[$n] = $sw.FindName($n) }
-  $f.Enabled.IsChecked = [bool]$c.enabled; $f.Launch.Text = $c.launchAtET; $f.LastLaunch.Text = $c.lastLaunchAtET
-  $f.CloseAfter.Text = "$($c.closeAfterMinutes)"; $f.GiveUp.Text = $c.closeGiveUpAtET; $f.MemRestart.IsChecked = [bool]$c.memoryRestartDuringSession
-  [Windows.Automation.AutomationProperties]::SetName($f.Launch, 'Automatic start time, ET'); [Windows.Automation.AutomationProperties]::SetName($f.LastLaunch, 'Latest automatic start, ET')
-  [Windows.Automation.AutomationProperties]::SetName($f.CloseAfter, 'Shutdown delay after market close, minutes'); [Windows.Automation.AutomationProperties]::SetName($f.GiveUp, 'Shutdown attempt cutoff, ET')
+  $sw = New-TscWindow $x; $f = @{}
+  foreach ($n in 'Enabled', 'Launch', 'LaunchHelp', 'LastLaunch', 'CloseAfter', 'GiveUp', 'MemRestart', 'MemHelp', 'Error', 'Save', 'Cancel') { $f[$n] = $sw.FindName($n) }
+  $f.Enabled.IsChecked = [bool]$c.enabled; $f.MemRestart.IsChecked = [bool]$c.memoryRestartDuringSession
+  Set-ComboItems $f.Launch (New-TimeItems '04:00' '16:00' $c.launchAtET) $c.launchAtET
+  Set-ComboItems $f.LastLaunch (New-TimeItems '04:00' '16:00' $c.lastLaunchAtET) $c.lastLaunchAtET
+  Set-ComboItems $f.GiveUp (New-TimeItems '16:00' '23:55' $c.closeGiveUpAtET) $c.closeGiveUpAtET
+  $mins = [Collections.Generic.List[int]]@(0, 5, 10, 15, 20, 30, 45, 60); if (-not $mins.Contains([int]$c.closeAfterMinutes)) { $mins.Add([int]$c.closeAfterMinutes); $mins.Sort() }
+  $mi = foreach ($m in $mins) { $it = New-Object Windows.Controls.ComboBoxItem; $it.Content = $(if ($m -eq 0) { 'Right away' } else { "$m minutes" }); $it.Tag = "$m"; $it }
+  Set-ComboItems $f.CloseAfter $mi "$($c.closeAfterMinutes)"
+  $f.MemHelp.Text = "Off by default: the daily shutdown clears memory. When on, it restarts only while idle, above {0:N0} MB." -f [int]$c.memoryRestartLimitMB
   $script:Sf = $f; $script:Sw = $sw
+  $hint = { $h = Get-LocalHint "$($script:Sf.Launch.SelectedItem.Tag)"; $script:Sf.LaunchHelp.Text = $h; $script:Sf.LaunchHelp.Visibility = $(if ($h) { 'Visible' } else { 'Collapsed' }) }
+  & $hint; $f.Launch.Add_SelectionChanged($hint)
   $f.Save.Add_Click({
     $f = $script:Sf; $sw = $script:Sw
-    $vals = @{ en = [bool]$f.Enabled.IsChecked; l = $f.Launch.Text.Trim(); ll = $f.LastLaunch.Text.Trim(); ca = $f.CloseAfter.Text.Trim(); g = $f.GiveUp.Text.Trim(); m = [bool]$f.MemRestart.IsChecked }
+    $vals = @{ en = [bool]$f.Enabled.IsChecked; l = "$($f.Launch.SelectedItem.Tag)"; ll = "$($f.LastLaunch.SelectedItem.Tag)"; ca = "$($f.CloseAfter.SelectedItem.Tag)"; g = "$($f.GiveUp.SelectedItem.Tag)"; m = [bool]$f.MemRestart.IsChecked }
     try {
       [void](Update-TsConfig { param($cfg)
         $cfg.enabled = $vals.en; $cfg.launchAtET = $vals.l; $cfg.lastLaunchAtET = $vals.ll; $cfg.closeGiveUpAtET = $vals.g; $cfg.memoryRestartDuringSession = $vals.m
-        $n = 0; if (-not [int]::TryParse($vals.ca, [ref]$n)) { throw 'Shutdown delay must be a whole number of minutes' }; $cfg.closeAfterMinutes = $n })
+        $n = 0; if (-not [int]::TryParse($vals.ca, [ref]$n)) { throw 'Choose how long to wait after the close' }; $cfg.closeAfterMinutes = $n })
       $sw.DialogResult = $true
     } catch { $f.Error.Text = ($_.Exception.Message -replace '^invalid settings: ', ''); $f.Error.Visibility = 'Visible' }
   })
@@ -605,34 +764,61 @@ function Show-Settings([switch]$NoDialog) {
   $sw.Owner = $W; if ($sw.ShowDialog()) { Show-Message 'Settings saved.' 'ok'; Start-Refresh -Fresh }
 }
 function Show-Activity([switch]$NoDialog) {
-  $s = Get-TsState -ReadOnly; $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+  $s = Get-TsState -ReadOnly; $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US'); $today = (Get-TsNowET).Date
   $x = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-  Title="Activity - Trade Secrets Control" Width="460" Height="440" WindowStartupLocation="CenterOwner"
+  Title="Activity - Trade Secrets Control" Width="460" SizeToContent="Height" MaxHeight="560" WindowStartupLocation="CenterOwner"
   Background="$($Theme.Bg)" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
-  <DockPanel Margin="22,18,22,16">
-    <TextBlock DockPanel.Dock="Top" Text="Activity" FontSize="18" FontWeight="SemiBold" Foreground="$($Theme.Text)" Margin="0,0,0,10"/>
-    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-      <Button x:Name="Log" Style="{StaticResource Quiet}" Content="Open technical _log"/>
-      <Button x:Name="Close" Style="{StaticResource Secondary}" Width="96" Margin="8,0,0,0" Content="_Close" IsCancel="True"/>
-    </StackPanel>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="List"/></ScrollViewer>
+  <DockPanel Margin="18,10,18,14">
+    <Grid DockPanel.Dock="Bottom" Margin="0,10,0,0">
+      <Button x:Name="Log" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Content="Open technical _log"/>
+      <Button x:Name="Close" Style="{StaticResource Secondary}" Width="92" HorizontalAlignment="Right" Content="_Close" IsCancel="True"/>
+    </Grid>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="List" Margin="0,0,6,0"/></ScrollViewer>
   </DockPanel>
 </Window>
 "@
   $aw = New-TscWindow $x; $list = $aw.FindName('List')
-  $items = @($s.history); if (-not $items) { $items = @([pscustomobject]@{ at = $null; outcome = 'info'; text = 'No activity yet' }) }
-  foreach ($h in $items) {
-    $g = New-Object Windows.Controls.Grid; $g.Margin = '0,0,0,10'
-    foreach ($w0 in 'Auto', '*') { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w0; $g.ColumnDefinitions.Add($cd) }
-    $ic = New-Object Windows.Controls.TextBlock; $ic.FontFamily = 'Segoe Fluent Icons, Segoe MDL2 Assets'; $ic.FontSize = 12; $ic.Margin = '0,3,9,0'
+  $items = @($s.history | Where-Object { $_ -and $_.at } | Sort-Object { [datetime]$_.at } -Descending)
+  if (-not $items) { $t = New-Object Windows.Controls.TextBlock; $t.Text = 'No activity yet'; $t.Foreground = Get-Brush $Theme.Text2; $t.Margin = '4,14,0,0'; [void]$list.Children.Add($t) }
+  $day = $null
+  for ($i = 0; $i -lt $items.Count; $i++) {
+    $h = $items[$i]; $at = [datetime]$h.at
+    if ($at.Date -ne $day) {
+      $day = $at.Date
+      $hd = New-Object Windows.Controls.TextBlock; $hd.FontSize = 12; $hd.FontWeight = 'SemiBold'; $hd.Foreground = Get-Brush $Theme.Text2; $hd.Margin = '2,14,0,4'
+      $hd.Text = if ($day -eq $today) { 'Today' } elseif ($day -eq $today.AddDays(-1)) { 'Yesterday' } else { $day.ToString('dddd, MMM d', $ci) }
+      [void]$list.Children.Add($hd)
+    }
+    # A failure counts as recovered when a later entry the same day succeeded (newest-first list: look earlier in it).
     $tone = switch ($h.outcome) { 'ok' { 'ok' } 'warn' { 'warn' } 'fail' { 'fail' } default { 'neutral' } }
-    $ic.Text = $glyph[$tone]; $ic.Foreground = Get-ToneBrush $tone
-    $sp = New-Object Windows.Controls.StackPanel; [Windows.Controls.Grid]::SetColumn($sp, 1)
-    $t1 = New-Object Windows.Controls.TextBlock; $t1.Text = $h.text; $t1.FontSize = 13; $t1.Foreground = Get-Brush $Theme.Text; $t1.TextWrapping = 'Wrap'
-    $sp.Children.Add($t1) | Out-Null
-    if ($h.at) { $t2 = New-Object Windows.Controls.TextBlock; $t2.Text = ([datetime]$h.at).ToString('ddd MMM d, h:mm tt', $ci) + ' ET'; $t2.FontSize = 12; $t2.Foreground = Get-Brush $Theme.Text2; $sp.Children.Add($t2) | Out-Null }
-    $g.Children.Add($ic) | Out-Null; $g.Children.Add($sp) | Out-Null; $list.Children.Add($g) | Out-Null
+    $recovered = $false
+    if ($tone -eq 'fail') { for ($j = $i - 1; $j -ge 0; $j--) { $o = $items[$j]; if (([datetime]$o.at).Date -ne $day) { break }; if ($o.outcome -eq 'ok') { $recovered = $true; break } } }
+    $parts = "$($h.text)" -split '(?<=[.!?:])\s+', 2
+    $g = New-Object Windows.Controls.Grid; $g.Margin = '0,3,0,3'
+    foreach ($w0 in '62', 'Auto', '*') { $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = $w0; $g.ColumnDefinitions.Add($cd) }
+    $tm = New-Object Windows.Controls.TextBlock; $tm.Text = $at.ToString('h:mm tt', $ci); $tm.FontSize = 12; $tm.Foreground = Get-Brush $Theme.Text3; $tm.Margin = '2,1,0,0'
+    $ic = New-Object Windows.Controls.TextBlock; $ic.FontFamily = 'Segoe Fluent Icons, Segoe MDL2 Assets'; $ic.FontSize = 12; $ic.Margin = '0,3,10,0'
+    $ic.Text = $glyph[$tone]; $ic.Foreground = Get-ToneBrush $(if ($recovered) { 'warn' } else { $tone }); [Windows.Controls.Grid]::SetColumn($ic, 1)
+    $sp = New-Object Windows.Controls.StackPanel; [Windows.Controls.Grid]::SetColumn($sp, 2)
+    $line = New-Object Windows.Controls.WrapPanel
+    $t1 = New-Object Windows.Controls.TextBlock; $t1.Text = ($parts[0] -replace '[.:]$', ''); $t1.FontSize = 13; $t1.TextWrapping = 'Wrap'
+    $t1.Foreground = Get-Brush $(if ($tone -eq 'fail' -and -not $recovered) { $Theme.Fail } else { $Theme.Text }); [void]$line.Children.Add($t1)
+    if ($recovered) {
+      $chip = New-Object Windows.Controls.Border; $chip.CornerRadius = 8; $chip.Padding = '7,0,7,1'; $chip.Margin = '8,1,0,0'; $chip.Background = Get-Brush $Theme.OkBg
+      $ct = New-Object Windows.Controls.TextBlock; $ct.Text = 'Recovered'; $ct.FontSize = 11; $ct.Foreground = Get-ToneBrush 'ok'; $chip.Child = $ct; [void]$line.Children.Add($chip)
+    }
+    [void]$sp.Children.Add($line)
+    if ($parts.Count -gt 1 -and $parts[1]) {
+      $more = New-Object Windows.Controls.TextBlock; $more.Text = $parts[1]; $more.FontSize = 12; $more.Foreground = Get-Brush $Theme.Text2; $more.TextWrapping = 'Wrap'; $more.Margin = '0,2,0,0'; $more.Visibility = 'Collapsed'
+      $tg = New-Object Windows.Controls.Primitives.ToggleButton; $tg.Style = $aw.FindResource('Ghost'); $tg.Padding = '4,1'; $tg.Margin = '-4,1,0,0'; $tg.HorizontalAlignment = 'Left'
+      $tt = New-Object Windows.Controls.TextBlock; $tt.Text = 'Details'; $tt.FontSize = 11.5; $tt.Foreground = Get-Brush $Theme.Focus; $tg.Content = $tt; $tg.Tag = $more
+      [Windows.Automation.AutomationProperties]::SetName($tg, 'Show details')
+      $tg.Add_Checked({ param($b) $b.Tag.Visibility = 'Visible'; $b.Content.Text = 'Hide details' }); $tg.Add_Unchecked({ param($b) $b.Tag.Visibility = 'Collapsed'; $b.Content.Text = 'Details' })
+      [void]$sp.Children.Add($tg); [void]$sp.Children.Add($more)
+      if ($NoDialog -and -not $script:ShownOne) { $tg.IsChecked = $true; $script:ShownOne = $true }   # screenshots show one expanded entry
+    }
+    [void]$g.Children.Add($tm); [void]$g.Children.Add($ic); [void]$g.Children.Add($sp); [void]$list.Children.Add($g)
   }
   $aw.FindName('Log').Add_Click({ $f = Get-TsLogFile; if (Test-Path $f) { Start-Process notepad.exe "`"$f`"" } })
   $script:Aw = $aw; $aw.FindName('Close').Add_Click({ $script:Aw.Close() })
@@ -667,7 +853,6 @@ function Show-Details([switch]$NoDialog) {
   Title="Details - Trade Secrets Control" Width="640" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
   Background="$($Theme.Bg)" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <StackPanel Margin="22,18,22,16">
-    <TextBlock Text="Details" FontSize="18" FontWeight="SemiBold" Foreground="$($Theme.Text)"/>
     <TextBlock Text="Unofficial add-on, not affiliated with the makers of Trade Secrets. Technical information for troubleshooting." TextWrapping="Wrap" FontSize="12" Foreground="$($Theme.Text2)" Margin="0,4,0,12"/>
     <TextBox x:Name="Info" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="Wrap" BorderThickness="0" Padding="10,8"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
@@ -733,8 +918,8 @@ $slow = New-Object Windows.Threading.DispatcherTimer; $slow.Interval = [TimeSpan
 $slow.Add_Tick({ Start-Refresh })
 $clock = New-Object Windows.Threading.DispatcherTimer; $clock.Interval = [TimeSpan]::FromSeconds(1)
 $clock.Add_Tick({ Update-Countdown })
-$W.Add_Loaded({ Start-Refresh -Fresh; $fast.Start(); $slow.Start(); $clock.Start(); $E.Master.Focus() | Out-Null })
+$W.Add_Loaded({ Start-Refresh -Fresh; $fast.Start(); $slow.Start(); $clock.Start(); $E.BtnBot.Focus() | Out-Null })
 $W.Add_Closed({ $fast.Stop(); $slow.Stop(); $clock.Stop(); if ($Bg) { $Bg.Dispose() }; Exit-TsLock $UiLock })
 # initial placeholder so nothing flashes empty
-$E.StatusTitle.Text = 'Checking…'; Set-Orb 'neutral'; $E.MemoryValue.Text = '—'; Set-Master $false $false
+$E.StatusTitle.Text = 'Checking…'; $E.BotDot.Fill = Get-ToneBrush 'neutral'; $E.MemoryValue.Text = '—'; $E.BtnBot.IsEnabled = $false; $E.BtnBotText.Text = 'Start bot'; $E.BtnPauseText.Text = 'Pause schedule'
 [void]$W.ShowDialog()

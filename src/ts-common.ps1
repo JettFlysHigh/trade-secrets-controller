@@ -789,6 +789,16 @@ function Get-TsView {
 
   $m = if ($c -and -not $ConfigError) { Get-TsMarketText $c $Now } else { @{ Text = '—'; Tone = 'neutral' } }
   $v.Market = $m.Text; $v.MarketTone = $m.Tone
+  # Structured market-day facts for the session strip (display only; scheduling decisions don't read these).
+  $v.NowET = $Now; $v.NextKind = $next.Kind
+  $ses = if ($c -and -not $ConfigError) { Get-TsSession $Now $c } else { $null }
+  if ($ses) {
+    $v.SessionOpen = $ses.Open; $v.SessionClose = $ses.Close; $v.SessionEarly = [bool]$ses.Early
+    $v.AutoStartAt = $Now.Date.Add([timespan]::Parse($c.launchAtET)); $v.AutoStopAt = $ses.Close.AddMinutes([int]$c.closeAfterMinutes)
+  } else { $v.SessionOpen = $null; $v.SessionClose = $null; $v.SessionEarly = $false; $v.AutoStartAt = $null; $v.AutoStopAt = $null
+    $v.ClosedReason = if ($c -and -not $ConfigError) { Get-TsClosedReason $Now $c } else { $null } }
+  $v.MemoryMB = if ($running -and $Renderer) { [int]$Renderer.PrivateMB } else { $null }
+  $v.MemoryLimitMB = if ($c) { [int]$c.memoryRestartLimitMB } else { 4000 }
 
   $last = if ($s) { $s.last } else { $null }
   if ($last) {
