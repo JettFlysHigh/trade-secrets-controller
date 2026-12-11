@@ -236,7 +236,7 @@ stores or logs the bot's log messages, which can contain account details: it onl
 | [`src/ts-scheduler.ps1`](src/ts-scheduler.ps1) | What the scheduled task runs; `-DryRun` shows the next decision without acting |
 | [`src/TradeSecretsControl.ps1`](src/TradeSecretsControl.ps1) | The control window (WPF, built into Windows) |
 | [`src/VERSION`](src/VERSION), [`src/MANIFEST.txt`](src/MANIFEST.txt) | The version (single source) and the files an installation needs |
-| [`tests/run-tests.ps1`](tests/run-tests.ps1) | 77 tests against a mocked bot, clock and status; no real app, brokerage or network. The installer tests use script copies in the temp folder and a throwaway task folder that they delete. |
+| [`tests/run-tests.ps1`](tests/run-tests.ps1) | Tests against a mocked bot, clock and status; no real app, brokerage or network. The installer tests use script copies in the temp folder and a throwaway task folder that they delete. |
 | [`tools/package.ps1`](tools/package.ps1) | Builds and checks the release ZIP and `SHA256SUMS.txt` (see [releasing](docs/RELEASING.md)) |
 | [`tools/render-screenshots.ps1`](tools/render-screenshots.ps1) | Regenerates the screenshots and checks for clipped text at 100/125/150 % |
 | [`tools/measure-renderer.ps1`](tools/measure-renderer.ps1) | Read-only memory logger for reproducing the leak |

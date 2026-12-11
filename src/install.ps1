@@ -87,6 +87,16 @@ if (-not $NoShortcut) {
   }
 }
 
+# ---- find the bot (also shown in the plan) ----
+if (-not $c.exePath) {   # not given: look in the usual places for the official download or a renamed copy
+  $names = 'trade-secrets-windows-x64.exe', 'Trade Secrets.exe'
+  $dirs = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:USERPROFILE 'Downloads'), (Join-Path $env:LOCALAPPDATA 'Programs'),
+    $env:ProgramFiles, [Environment]::GetFolderPath('MyDocuments')) | Where-Object { $_ -and (Test-Path $_) }
+  $found = @(foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -Recurse -Depth 2 -File -Include $names -ErrorAction SilentlyContinue })
+  if ($found.Count -eq 1) { $c.exePath = $found[0].FullName; "found the bot: $($c.exePath)" }
+  elseif ($found.Count -gt 1) { "found several copies of the bot; re-run with -ExePath to choose one:"; $found.FullName }
+}
+if (-not $c.exePath) { $p = Get-TsBotProcesses | Where-Object Path | Select-Object -First 1; if ($p) { $c.exePath = $p.Path } }
 if ($PlanOnly) {
   "Plan for the copy in $PSScriptRoot (version $version). Nothing is changed."
   if ($migrateFrom) { "- copy settings, state and activity log from $migrateFrom to $TsRoot (the old copy is not changed)" }
@@ -100,8 +110,11 @@ if ($PlanOnly) {
   foreach ($l in $lnkPlan) {
     switch ($l.Do) { 'update' { "- update shortcut $($l.Path) (now opens $($l.From))" } 'create' { "- create shortcut $($l.Path)" } default { "- leave $($l.Path) alone (it points to something else)" } }
   }
+  "- bot: $(if ($c.exePath) { $c.exePath } else { 'NOT FOUND: re-run with -ExePath <path to the bot .exe>' })"
   ''; 'Task definition:'
-  $def
+  "  runs:     $($def.Action.Execute) $($def.Action.Arguments)"
+  "  schedule: every $(([Xml.XmlConvert]::ToTimeSpan($def.Trigger.Repetition.Interval)).TotalMinutes) min while you're signed in"
+  "  account:  $($def.Principal.UserId), $($def.Principal.LogonType), $($def.Principal.RunLevel)"
   return
 }
 
@@ -110,15 +123,6 @@ if ($others -and -not $ReplaceExisting) {
 }
 
 # ---- 3. write settings (and copy state and log when carrying over) ----
-if (-not $c.exePath) {   # not given: look in the usual places for the official download or a renamed copy
-  $names = 'trade-secrets-windows-x64.exe', 'Trade Secrets.exe'
-  $dirs = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:USERPROFILE 'Downloads'), (Join-Path $env:LOCALAPPDATA 'Programs'),
-    $env:ProgramFiles, [Environment]::GetFolderPath('MyDocuments')) | Where-Object { $_ -and (Test-Path $_) }
-  $found = @(foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -Recurse -Depth 2 -File -Include $names -ErrorAction SilentlyContinue })
-  if ($found.Count -eq 1) { $c.exePath = $found[0].FullName; "found the bot: $($c.exePath)" }
-  elseif ($found.Count -gt 1) { "found several copies of the bot; re-run with -ExePath to choose one:"; $found.FullName }
-}
-if (-not $c.exePath) { $p = Get-TsBotProcesses | Where-Object Path | Select-Object -First 1; if ($p) { $c.exePath = $p.Path } }
 $problems = @(Test-TsConfig $c); if ($problems) { throw "Settings in $(if ($migrateFrom) { Join-Path $migrateFrom 'config.json' } else { $TsConfigFile }) are invalid: $($problems -join '; ')" }
 $l = Enter-TsLock 'files' 5000
 try {

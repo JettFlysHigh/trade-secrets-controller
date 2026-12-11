@@ -595,7 +595,7 @@ function Get-LinkFolders($box) { $sh = New-Object -ComObject WScript.Shell; @(Ge
 Test 'install: -PlanOnly changes nothing' {
   $box = New-TsSandbox; $dir = Join-Path $box.Dir 'data'
   $r = Run-Child "& '$Src\install.ps1' -PlanOnly | Out-String" (& $box.Env $dir)
-  ShouldEq $r.Code 0 'exit code'; ShouldLike $r.Out '*Plan for the copy*Nothing is changed*' 'plan printed'; ShouldLike $r.Out '*Trigger*' 'task definition printed'
+  ShouldEq $r.Code 0 'exit code'; ShouldLike $r.Out '*Plan for the copy*Nothing is changed*' 'plan printed'; ShouldLike $r.Out '*schedule: every 5 min*' 'task definition printed'
   Should (-not (Test-Path (Join-Path $dir 'config.json'))) 'no settings written'
   ShouldEq @(Get-SandboxTasks $box).Count 0 'no task'; ShouldEq @(Get-ChildItem $box.Lnk).Count 0 'no shortcut'
 }
