@@ -44,6 +44,7 @@ if (-not $NoShortcut) {   # Start menu (All apps) and desktop
     $w.TargetPath = $def.Shortcut.Target; $w.Arguments = $def.Shortcut.Arguments; $w.WorkingDirectory = $PSScriptRoot
     $ico = Join-Path $PSScriptRoot 'app.ico'; if (Test-Path $ico) { $w.IconLocation = "$ico,0" }
     $w.Description = 'Trade Secrets Controller'; $w.Save()
+    try { . (Join-Path $PSScriptRoot 'app-id.ps1'); Set-ShortcutAppId $lnk 'TradeSecretsController.Control' } catch { "  (couldn't set the taskbar ID: $($_.Exception.Message))" }
     "shortcut: $lnk"
   }
 }

@@ -13,6 +13,7 @@ param([string]$SnapshotPath, [double]$SnapshotScale = 1.0, [string]$Fixture,
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
 . "$PSScriptRoot\ts-common.ps1"
+. "$PSScriptRoot\app-id.ps1"; Set-AppId 'TradeSecretsController.Control'   # own taskbar button and icon (not PowerShell's)
 $script:Snapshot = [bool]$SnapshotPath
 if ($Fixture) { . $Fixture }
 
@@ -1023,4 +1024,5 @@ $W.Add_Loaded({ Start-Refresh -Fresh; $fast.Start(); $slow.Start(); $clock.Start
 $W.Add_Closed({ $fast.Stop(); $slow.Stop(); $clock.Stop(); if ($Bg) { $Bg.Dispose() }; Exit-TsLock $UiLock })
 # initial placeholder so nothing flashes empty
 $E.StatusTitle.Text = 'Checking…'; $E.BotDot.Fill = Get-ToneBrush 'neutral'; $E.MemoryValue.Text = '—'; $E.BtnBot.IsEnabled = $false; $E.BtnBotText.Text = 'Start bot'; $E.BtnPauseText.Text = 'Pause schedule'
+Set-WindowAppId $W 'TradeSecretsController.Control'
 [void]$W.ShowDialog()
