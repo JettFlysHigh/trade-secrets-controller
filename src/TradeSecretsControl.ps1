@@ -328,13 +328,13 @@ function New-TscWindow([string]$Xaml) {
   $w = [Windows.Markup.XamlReader]::Parse($Xaml.Insert($i, "<Window.Resources>$styles</Window.Resources>"))
   $ico = Join-Path $PSScriptRoot 'app.ico'
   if (Test-Path $ico) { try { $w.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri $ico)) } catch { } }
-  $w.Add_SourceInitialized({ param($sender)
+  $w.Add_SourceInitialized({ param($win)
     try {   # dark title bar, rounded corners and a caption that matches the window (Windows 10 20H1+ / 11); ignored elsewhere
-      $h = (New-Object Windows.Interop.WindowInteropHelper($sender)).Handle; $on = 1
+      $h = (New-Object Windows.Interop.WindowInteropHelper($win)).Handle; $on = 1
       if ([TscWin]::DwmSetWindowAttribute($h, 20, [ref]$on, 4) -ne 0) { [void][TscWin]::DwmSetWindowAttribute($h, 19, [ref]$on, 4) }
       $corner = 2; [void][TscWin]::DwmSetWindowAttribute($h, 33, [ref]$corner, 4)
       $cap = 0x00181311; [void][TscWin]::DwmSetWindowAttribute($h, 35, [ref]$cap, 4)
-      if ($sender.ResizeMode -eq 'CanMinimize') { $st = [TscWin]::GetWindowLong($h, -16); [void][TscWin]::SetWindowLong($h, -16, $st -band (-bnot 0x10000)) }   # no maximize button
+      if ($win.ResizeMode -eq 'CanMinimize') { $st = [TscWin]::GetWindowLong($h, -16); [void][TscWin]::SetWindowLong($h, -16, $st -band (-bnot 0x10000)) }   # no maximize button
     } catch { } })
   Add-AppTitleBar $w ($w.Title -replace ' - Trade Secrets Control$', '') $ico ($w.ResizeMode -ne 'NoResize') $Theme.Bg $Theme.Text2
   $w
@@ -501,7 +501,10 @@ $script:Data = $null; $script:NextAt = $null; $script:Op = $null; $script:Confir
 $script:BotAction = $null; $script:PauseAction = $null
 $ci0 = [Globalization.CultureInfo]::GetCultureInfo('en-US')
 function Format-Short([datetime]$t) { $t.ToString('h:mm', $ci0) }
-function Show-Message([string]$text, [string]$tone = 'neutral', [switch]$Confirm) {
+function Show-Message {
+  # -Confirm shows the in-window Confirm button for a forced stop; it is not PowerShell's ShouldProcess prompt.
+  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSupportsShouldProcess', '', Justification = 'UI switch, not ShouldProcess')]
+  param([string]$text, [string]$tone = 'neutral', [switch]$Confirm)
   if (-not $text) { $E.MsgPanel.Visibility = 'Collapsed'; return }
   $E.MsgText.Text = $text
   $E.MsgPanel.Background = Get-Brush $(switch ($tone) { 'ok' { $Theme.OkBg } 'warn' { $Theme.WarnBg } 'fail' { $Theme.FailBg } default { $Theme.AccentBg } })
@@ -687,7 +690,7 @@ function Start-Operation([string]$Action) {
 }
 function Receive-Operation {
   if (-not $Op -or -not $Op.Process.HasExited) { return }
-  $code = $Op.Process.ExitCode; $action = $Op.Action; $out = $Op.Out; $script:Op = $null
+  $code = $Op.Process.ExitCode; $out = $Op.Out; $script:Op = $null
   # Prefer the child's own message for failures, so an older Activity entry is never shown as this action's result.
   $reported = try { ((Get-Content -LiteralPath $out -ErrorAction Stop) -join ' ').Trim() } catch { '' }
   $s = try { Get-TsState -ReadOnly } catch { $null }

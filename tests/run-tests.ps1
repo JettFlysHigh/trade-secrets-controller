@@ -187,6 +187,22 @@ Test 'stop: refuses with two windows open' {
   Set-Bot; $M.Procs = @($M.Procs) + [pscustomobject]@{ Id = 101; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2 }
   $r = Stop-TsBot -Close; ShouldEq $r.Code 'multiple-windows' 'code'; ShouldEq (Count 'press*') 0 'presses'
 }
+Test 'stop: refuses when a second, windowless instance could vouch for the visible one' {
+  # Instance 100 (hidden) owns the status port and reports idle; instance 200 has the window and may be mid-trade.
+  Set-Bot -Id 100; $M.Procs = @([pscustomobject]@{ Id = 100; Path = $FakeExe; HasWindow = $false; Handle = [IntPtr]0 },
+                               [pscustomobject]@{ Id = 200; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2 })
+  $r = Stop-TsBot -Close; ShouldEq $r.Code 'multiple-instances' 'code'; Should (-not $r.Ok) 'not ok'; ShouldEq (Count 'press*') 0 'presses'
+  $r = Stop-TsBot -Force; ShouldEq $r.Code 'multiple-instances' 'forced code'; ShouldEq (Count 'press*') 0 'forced presses'
+}
+Test 'supply chain: the app downloads nothing and the repo ships no executables' {
+  # The only network call is the bot's own status endpoint on 127.0.0.1; no installer or script fetches code.
+  $net = Get-ChildItem $Root -Recurse -Include *.ps1, *.cmd | Where-Object { $_.FullName -notmatch '\\(tests|dist)\\' } |
+    Select-String -Pattern 'Invoke-WebRequest|Invoke-RestMethod|DownloadFile|DownloadString|Start-BitsTransfer|WebClient|\biwr\b|\birm\b|curl|wget'
+  foreach ($h in $net) { Should ($h.Line -match 'Invoke-RestMethod -Uri \$TsStatusUrl') "no download in $($h.Filename):$($h.LineNumber)" }
+  Should ($TsStatusUrl -like 'http://127.0.0.1:*') 'status endpoint is local'
+  $bin = @(git -C $Root ls-files | Where-Object { $_ -match '\.(exe|dll|msi|sys|scr|com|bat|vbs|js|jar|zip)$' })
+  ShouldEq ($bin -join ', ') '' 'tracked executables or archives'
+}
 
 # ================= scheduler: launch and Start =================
 Test 'tick: 09:10 launches, presses Start and verifies' {

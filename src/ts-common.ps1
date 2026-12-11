@@ -338,7 +338,7 @@ function Invoke-TsButton([string]$Name) {
   # Presses a button in the bot window. A minimized WebView2 hides its controls, so restore it without activation
   # (no focus steal), press, then re-minimize. Returns $true when the button was found and invoked.
   Assert-TsLive "press $Name"
-  $w = @(Get-TsBotProcesses | Where-Object HasWindow); if ($w.Count -ne 1) { return $false }
+  $w = @(Get-TsBotProcesses); if ($w.Count -ne 1 -or -not $w[0].HasWindow) { return $false }   # one instance only: never press in a window another instance's status vouched for
   Initialize-TsUia; $h = $w[0].Handle; $wasMin = [TsWin]::IsIconic($h)
   if ($wasMin) { [void][TsWin]::ShowWindow($h, 4) }   # SW_SHOWNOACTIVATE
   try {
@@ -350,7 +350,7 @@ function Invoke-TsButton([string]$Name) {
 function Close-TsWindow {
   # Fallback when the app has no "Close window" button: the standard window Close.
   Assert-TsLive 'close window'
-  $w = @(Get-TsBotProcesses | Where-Object HasWindow); if ($w.Count -ne 1) { return $false }
+  $w = @(Get-TsBotProcesses); if ($w.Count -ne 1 -or -not $w[0].HasWindow) { return $false }
   Initialize-TsUia
   [Windows.Automation.AutomationElement]::FromHandle($w[0].Handle).GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); $true
 }
@@ -445,6 +445,8 @@ function Stop-TsBot([switch]$Close, [switch]$Force) {
   $st = Get-TsStatus
   if (-not $st.Valid) { return (New-TsResult $false 'status-unavailable' "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason)), so nothing was stopped") }
   if (@(Get-TsBotProcesses | Where-Object HasWindow).Count -gt 1) { return (New-TsResult $false 'multiple-windows' 'more than one Trade Secrets window is open') }
+  # Status is accepted from any bot process, so with two instances (one hidden) the idle one could vouch for the busy one.
+  if (@(Get-TsBotProcesses).Count -gt 1) { return (New-TsResult $false 'multiple-instances' 'more than one Trade Secrets process is running, so nothing was stopped') }
   if ($st.Started) {
     if (-not $Force) {
       if (-not $st.Idle) { return (New-TsResult $false 'busy' "busy: $($st.Action)") }
