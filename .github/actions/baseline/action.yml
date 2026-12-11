@@ -30,15 +30,22 @@ runs:
         GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
         OSV_VERSION: "2.7.1"
         OSV_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+        WANT_GITLEAKS: ${{ inputs.gitleaks }}
+        WANT_OSV: ${{ inputs.osv }}
       run: |
         set -euo pipefail
         T="$RUNNER_TEMP/baseline-bin"; mkdir -p "$T"
-        curl -sSfL --proto '=https' -o "$T/gl.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-        echo "${GITLEAKS_SHA256}  $T/gl.tgz" | sha256sum -c -
-        tar -xzf "$T/gl.tgz" -C "$T" gitleaks
-        curl -sSfL --proto '=https' -o "$T/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
-        echo "${OSV_SHA256}  $T/osv-scanner" | sha256sum -c -
-        chmod +x "$T/osv-scanner"
+        # Each tool is downloaded only when its check is on, and verified before it is unpacked or run.
+        if [ "$WANT_GITLEAKS" = "true" ]; then
+          curl -sSfL --proto '=https' -o "$T/gl.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $T/gl.tgz" | sha256sum -c -
+          tar -xzf "$T/gl.tgz" -C "$T" gitleaks
+        fi
+        if [ "$WANT_OSV" = "true" ]; then
+          curl -sSfL --proto '=https' -o "$T/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  $T/osv-scanner" | sha256sum -c -
+          chmod +x "$T/osv-scanner"
+        fi
         echo "$T" >> "$GITHUB_PATH"
     - name: Secrets (gitleaks, full history and working tree)
       if: inputs.gitleaks == 'true'
@@ -48,7 +55,8 @@ runs:
         cfg=(); [ -f .gitleaks.toml ] && cfg=(--config .gitleaks.toml)
         ign=(); [ -f .gitleaksignore ] && ign=(--gitleaks-ignore-path .gitleaksignore)
         rc=0
-        gitleaks git . "${cfg[@]}" "${ign[@]}" --redact=100 --no-banner --verbose --exit-code 1 || rc=1
+        # History reachable from the checked-out commit (other branches are scanned on their own pushes and PRs).
+        gitleaks git . --log-opts=HEAD "${cfg[@]}" "${ign[@]}" --redact=100 --no-banner --verbose --exit-code 1 || rc=1
         gitleaks dir . "${cfg[@]}" "${ign[@]}" --redact=100 --no-banner --verbose --exit-code 1 || rc=1
         exit $rc
     - name: Privacy (repo-check)
