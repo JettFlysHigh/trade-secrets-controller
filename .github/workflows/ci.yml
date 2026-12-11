@@ -30,6 +30,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gitleaks" && tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/gitleaks" gitleaks
       - name: Scan the full git history
         run: '"$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --exit-code 1 --log-opts="--all" .'
+      - name: Privacy baseline (repo-check; shared copy in .github/actions/baseline, gitleaks runs above)
+        uses: ./.github/actions/baseline
+        with:
+          gitleaks: "false"
+          osv: "false"
+          public: "true"
 
   test:
     name: Lint, tests and package (Windows PowerShell 5.1)
