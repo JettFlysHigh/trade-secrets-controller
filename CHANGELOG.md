@@ -9,6 +9,14 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+### Fixed
+- Never stops or closes Trade Secrets while more than one bot process is running (including with a forced stop): the
+  status of a hidden, idle instance can no longer vouch for a visible one that may be trading.
+
+### Added
+- CI: gitleaks secret scan of the full history, PSScriptAnalyzer (`tools/lint.ps1`), a supply-chain test (no
+  downloads, no tracked executables), actions pinned to commit SHAs, Dependabot for actions.
+
 ## [1.0.0] - 2026-12-10
 
 The first versioned release. The development steps that led to it are listed under
