@@ -354,7 +354,13 @@ $E.MsgCancel.Add_Click({ Show-Message $null })
 $E.BtnPause.Add_Click({
   if (-not $Data) { return }
   switch ($Data.View.PauseText) {
-    'Turn on' { Set-Config { param($c) $c.enabled = $true } 'Automatic scheduling is on.' }
+    'Turn on' {
+      # Sets itself up: if the scheduled task is missing (never installed, or removed), register it first.
+      $ok = $true
+      try { if (-not (Get-TsTaskInfo (Get-TsConfig)).Installed) { [void](& "$PSScriptRoot\install.ps1" -NoShortcut) } }
+      catch { $ok = $false; Show-Message "Couldn't set up the scheduler: $($_.Exception.Message)" 'fail' }
+      if ($ok) { Set-Config { param($c) $c.enabled = $true } 'Automatic scheduling is on.' }
+    }
     'Resume' { Set-Config { param($c) $c.pausedUntil = $null; $c.overrideDate = $null } 'Automatic scheduling resumed.' }
     default { Set-Config { param($c) $c.pausedUntil = (Get-TsNowET).AddHours(24).ToString('s') } 'Automatic scheduling paused for 24 hours.' }
   }

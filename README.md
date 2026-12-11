@@ -54,28 +54,41 @@ releases page, [Freebie-Frenzy/rsa-frenzy-releases](https://github.com/Freebie-F
 project. Put the bot anywhere you like; renaming it (for example to `Trade Secrets.exe`) is fine. Windows
 PowerShell 5.1 is built in. No administrator rights are needed.
 
-1. Download this repository and copy the `src` folder somewhere permanent, for example
-   `C:\Tools\TradeSecretsController`.
-2. In Windows PowerShell:
+**Setup (about a minute):**
 
-   ```powershell
-   cd C:\Tools\TradeSecretsController
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -ExePath "C:\Path\To\Trade Secrets.exe"
-   ```
+1. On this page click **Code > Download ZIP**, unzip it, and move the `src` folder somewhere it can stay,
+   for example `C:\Tools\TradeSecretsController`. (Don't run it from Downloads if you clean that folder.)
+2. In that folder, double-click **`Setup.cmd`**. It:
+   - finds the bot (it looks on your Desktop, in Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs`
+     for `trade-secrets-windows-x64.exe` or `Trade Secrets.exe`);
+   - adds **Trade Secrets Control** to the Start menu and the desktop;
+   - opens Trade Secrets Control.
+3. In Trade Secrets Control, click **Turn on**. That's it: from now on the bot starts and stops by itself on trading days.
 
-   `-ExePath` is the bot file wherever you put it. Leave it out and `install.ps1` looks for
-   `trade-secrets-windows-x64.exe` or `Trade Secrets.exe` on your Desktop, in Downloads, Documents, Program Files and
-   `%LOCALAPPDATA%\Programs`; if it finds none, start the bot once and the controller remembers where it runs from.
-   The controller recognizes the bot by that file's name, so a renamed copy works too.
+Optional: pin it with Start > All apps > right-click **Trade Secrets Control** > **Pin to Start**.
 
-   This adds a scheduled task (`\TradeSecretsController\Trade Secrets scheduler`, every 5 minutes while
-   you're signed in) and a **Trade Secrets Control** shortcut in the Start menu (All apps) and on the desktop.
-   To pin it: Start > All apps > right-click **Trade Secrets Control** > Pin to Start. Running it again updates
-   the task and keeps your settings. Add `-PlanOnly` to preview without changing anything.
-3. Open **Trade Secrets Control** and click **Turn on**. Scheduling is off until you do.
+**If Setup can't find the bot** (you keep it somewhere else, or have more than one copy), it says so. Either start
+the bot once and run Setup again, or tell it where the bot is. Example, in Windows PowerShell inside the folder:
 
-To uninstall, run `.\uninstall.ps1` from the same folder. It removes the task and shortcuts and keeps
-your settings and log in `%LOCALAPPDATA%\TradeSecretsController`.
+```powershell
+.\Setup.cmd -ExePath "D:\Apps\Trading\Trade Secrets.exe"
+```
+
+Running Setup again later is safe: it updates everything in place and keeps your settings.
+
+**Uninstall:** double-click **`Uninstall.cmd`** in the same folder. It removes the background task and the shortcuts;
+Trade Secrets itself isn't touched. Your settings and activity log stay in
+`%LOCALAPPDATA%\TradeSecretsController` (paste that into File Explorer's address bar to find it) so a reinstall picks
+them up; delete that folder too if you want everything gone. Example: you move the controller to another drive ->
+run `Uninstall.cmd`, move the folder, run `Setup.cmd` from the new place; your settings carry over.
+
+<details><summary>What Setup actually sets up (for the curious)</summary>
+
+A Windows scheduled task, `\TradeSecretsController\Trade Secrets scheduler`, that runs a quick check every 5 minutes
+while you're signed in. It needs no administrator rights and opens no window. If you ever remove the task, clicking
+**Turn on** in Trade Secrets Control sets it up again. Advanced: `install.ps1 -PlanOnly` shows the task definition
+without changing anything.
+</details>
 
 ### How the automatic start and stop works
 
@@ -93,16 +106,17 @@ your settings and log in `%LOCALAPPDATA%\TradeSecretsController`.
 | Off for 24 hours | **Pause** (then **Resume**, or it resumes by itself) |
 | Off until you turn it back on | **Settings** > untick **Automatic scheduling** > Save. The task keeps running but does nothing. |
 | Stop the task entirely | Windows PowerShell: `Disable-ScheduledTask -TaskPath '\TradeSecretsController\' -TaskName 'Trade Secrets scheduler'` (`Enable-ScheduledTask` undoes it) |
-| Remove everything | `.\uninstall.ps1` |
+| Remove everything | Double-click `Uninstall.cmd` |
 
 ### Example: a full setup like the author's
 
-1. Install as above, with the real path to `Trade Secrets.exe`.
-2. Optional: to keep the task with your other scheduled tasks, set `"taskPath": "\\MyTasks\\"` in
-   `%LOCALAPPDATA%\TradeSecretsController\config.json`, then run `install.ps1` again (it moves the task).
-3. Open Trade Secrets Control, click **Turn on**, and pin it to Start.
-4. Optional: in Settings, adjust the start time and shutdown delay. Add NYSE closures the built-in calendar misses to
-   `extraHolidays` / `extraEarlyCloses` in config.json.
+1. Put the bot at `C:\Tools\Trade Secrets\Trade Secrets.exe` and the controller's `src` folder at
+   `C:\Tools\TradeSecretsController`.
+2. Double-click `Setup.cmd`, then click **Turn on** in the window that opens, and pin it to Start.
+3. Leave the PC signed in. Each trading day the bot starts at 09:10 ET and closes after the market closes, with no
+   window open.
+4. Optional: in **Settings**, change the start time or shutdown delay. NYSE closures the built-in calendar misses go in
+   `extraHolidays` / `extraEarlyCloses` in `%LOCALAPPDATA%\TradeSecretsController\config.json`.
 
 ## Using it
 
@@ -141,6 +155,7 @@ Advanced options (retry limits, extra holidays) live in `config.json` in the dat
 
 | | |
 |---|---|
+| [`src/Setup.cmd`](src/Setup.cmd), [`src/Uninstall.cmd`](src/Uninstall.cmd) | Double-click wrappers for `install.ps1` / `uninstall.ps1` |
 | [`src/ts-common.ps1`](src/ts-common.ps1) | Scheduling logic, calendar, status checks and UI Automation |
 | [`src/ts-scheduler.ps1`](src/ts-scheduler.ps1) | What the scheduled task runs; `-DryRun` shows the next decision without acting |
 | [`src/TradeSecretsControl.ps1`](src/TradeSecretsControl.ps1) | The control window (WPF, built into Windows) |
