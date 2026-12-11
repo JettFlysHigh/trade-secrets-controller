@@ -1,18 +1,50 @@
-﻿# Removes the scheduled task and the Start menu and desktop shortcuts. Your settings, state and log stay in the data folder
-# (%LOCALAPPDATA%\TradeSecretsController by default) until you delete it. Trade Secrets itself is not touched.
+﻿# Removes this copy's scheduled task and its Start menu and desktop shortcuts. Trade Secrets itself is not touched.
+# Your settings, state and activity log stay in the data folder (%LOCALAPPDATA%\TradeSecretsController by default, or
+# next to these scripts in portable mode) so a reinstall picks them up, unless you add -RemoveData.
+# If the task now runs another copy (you updated to a newer folder), it is left alone: run Uninstall.cmd in that folder.
+#
+# Usage (Windows PowerShell 5.1; Uninstall.cmd passes its arguments through):
+#   powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1 [-RemoveData]
+param([switch]$RemoveData)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\ts-common.ps1"
 $c = try { Get-TsConfig } catch { ConvertTo-TsConfig $null }
-Unregister-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -Confirm:$false -ErrorAction SilentlyContinue
-try {   # remove the task folder if it is now empty (ignored when other tasks live there)
-  $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
-  $folder = $c.taskPath.TrimEnd('\'); if ($folder) { $svc.GetFolder('\').DeleteFolder($folder.TrimStart('\'), 0) }
-} catch { }
-foreach ($dir in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) {
-  $lnk = Join-Path $dir 'Trade Secrets Control.lnk'
-  if (Test-Path $lnk) {
-    $w = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-    if ($w.Arguments -like "*$PSScriptRoot\TradeSecretsControl.ps1*") { Remove-Item $lnk } else { "shortcut left in place (it points elsewhere): $lnk" }
-  }
+$name = "$($c.taskPath)$($c.taskName)"
+
+# The task, unless it belongs to another copy that still exists.
+$keptFor = $null
+$t = Get-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -ErrorAction SilentlyContinue
+if ($t) {
+  $dir = $null
+  foreach ($a in @($t.Actions)) { $dir = Get-TsScriptFolder "`"$($a.Execute)`" $($a.Arguments)" 'ts-scheduler.ps1'; if ($dir) { break } }
+  if ($dir -and -not (Test-TsSameFolder $dir $PSScriptRoot) -and (Test-Path -LiteralPath (Join-Path $dir 'ts-scheduler.ps1'))) { $keptFor = $dir }
 }
-if (Get-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -ErrorAction SilentlyContinue) { "WARNING: the task $($c.taskPath)$($c.taskName) could not be removed" } else { "removed. Data kept in $TsRoot" }
+if ($keptFor) { "task left in place: $name runs the copy in $keptFor (run Uninstall.cmd there to remove it)" }
+elseif ($t) {
+  Unregister-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -Confirm:$false
+  try {   # remove the task folder if it is now empty (ignored when other tasks live there)
+    $svc = New-Object -ComObject Schedule.Service; $svc.Connect()
+    $folder = $c.taskPath.Trim('\'); if ($folder) { $svc.GetFolder('\').DeleteFolder($folder, 0) }
+  } catch { }
+  if (Get-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -ErrorAction SilentlyContinue) { "WARNING: the task $name could not be removed" } else { "task removed: $name" }
+} else { "no task to remove ($name isn't registered)" }
+
+# Shortcuts that open this copy (whatever their name); shortcuts to other copies are left alone.
+foreach ($l in @(Find-TsShortcuts)) {
+  if (Test-TsSameFolder $l.Folder $PSScriptRoot) { Remove-Item -LiteralPath $l.Path; "shortcut removed: $($l.Path)" }
+  else { "shortcut left in place (it opens the copy in $($l.Folder)): $($l.Path)" }
+}
+
+if (-not $RemoveData) { "Settings and activity log kept in $TsRoot"; return }
+if ($keptFor -and -not (Test-TsSameFolder $TsRoot $PSScriptRoot)) {
+  "Data NOT removed: the copy in $keptFor still uses $TsRoot. Uninstall that copy with -RemoveData instead."; return
+}
+# Only the controller's own files; the folder itself goes only if nothing else is left in it (and never the scripts).
+$log = Get-TsLogFile
+foreach ($f in @('config.json', 'state.json', 'controller.log', 'last-error.txt', 'last-action.txt' | ForEach-Object { Join-Path $TsRoot $_ }) + @($log)) {
+  if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force; "removed $f" }
+}
+Get-ChildItem -LiteralPath $TsRoot -Filter '*.tmp' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+if (-not (Test-TsSameFolder $TsRoot $PSScriptRoot) -and -not (Get-ChildItem -LiteralPath $TsRoot -Force -ErrorAction SilentlyContinue)) {
+  Remove-Item -LiteralPath $TsRoot -Force; "removed the empty data folder $TsRoot"
+}

@@ -1,0 +1,13 @@
+# Files a working installation needs (checked by install.ps1 and tools/package.ps1). One name per line.
+Setup.cmd
+Uninstall.cmd
+install.ps1
+uninstall.ps1
+ts-common.ps1
+ts-scheduler.ps1
+TradeSecretsControl.ps1
+app-id.ps1
+app.ico
+config.example.json
+VERSION
+MANIFEST.txt

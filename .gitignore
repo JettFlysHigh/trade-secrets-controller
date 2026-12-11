@@ -8,3 +8,6 @@ renderer-memory.csv
 *.old
 last-error.txt
 last-action.txt
+
+# Build output (tools/package.ps1)
+dist/

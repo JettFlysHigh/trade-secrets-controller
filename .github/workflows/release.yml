@@ -1,0 +1,51 @@
+name: release
+# Publishes a GitHub release when a version tag (v1.2.3) is pushed. The tag must point at a commit on main, match
+# src/VERSION, and have a dated CHANGELOG.md section; see docs/RELEASING.md.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # create the release and upload its files
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the tag (matches VERSION, on main, CHANGELOG section)
+        shell: powershell
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = ([IO.File]::ReadAllText((Join-Path $PWD 'src\VERSION'))).Trim()
+          if ($env:TAG -ne "v$v") { throw "Tag $env:TAG doesn't match src/VERSION ($v); expected v$v" }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { throw "Tag $env:TAG isn't on main" }
+          $notes = (& .\tools\release-notes.ps1 -Version $v) -join "`n"
+          [IO.File]::WriteAllText((Join-Path $PWD "release-notes.md"), $notes, (New-Object Text.UTF8Encoding($false)))
+          $notes
+      - name: Tests (mocked; no Trade Secrets, brokerage or network)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1
+      - name: Package
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\package.ps1 -OutDir dist
+      - name: Create the GitHub release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = $env:TAG.TrimStart('v')
+          gh release create $env:TAG "dist\TradeSecretsController-$v.zip" dist\SHA256SUMS.txt --verify-tag --title "Trade Secrets Controller $v" --notes-file release-notes.md
+          if ($LASTEXITCODE) { throw 'gh release create failed' }
