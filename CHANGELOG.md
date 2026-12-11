@@ -9,6 +9,8 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-11
+
 ### Fixed
 - Never stops or closes Trade Secrets while more than one bot process is running (including with a forced stop): the
   status of a hidden, idle instance can no longer vouch for a visible one that may be trading.
@@ -107,5 +109,6 @@ is replaced by `src/VERSION`.
 | 2026-12-10 | `d282988` | Control window: refinement pass |
 | 2026-12-10 | `3b21227` | Own taskbar button and icon instead of PowerShell's |
 
-[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.1
 [1.0.0]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.0
