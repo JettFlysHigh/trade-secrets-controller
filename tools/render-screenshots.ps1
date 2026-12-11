@@ -37,6 +37,12 @@ $scenarios = @(
      cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T16:10:00'; busy = @{ kind = 'stop'; pid = $PID; at = '2026-12-07T16:10:02' }; last = $hist[0]; history = $hist } }
   @{ name = 'error'; window = 'Main'; fx = @{ now = '2026-12-07T10:42:00'; running = $true; status = 'unavailable'; rendererMB = 4310 }
      cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T10:20:00'; last = $hist[5]; history = $hist } }
+  @{ name = 'holiday'; window = 'Main'; fx = @{ now = '2026-12-25T10:00:00'; running = $false }
+     cfg = @{}; state = @{ day = '2026-12-25'; lastRun = '2026-12-25T10:00:00'; last = $hist[1]; history = $hist } }
+  @{ name = 'early-close'; window = 'Main'; fx = @{ now = '2026-11-27T11:30:00'; running = $true; started = $true; action = 'Waiting for Monitor Alerts'; rendererMB = 640 }
+     cfg = @{}; state = @{ day = '2026-11-27'; lastRun = '2026-11-27T11:30:00'; ownedPid = 4242; startedByScheduler = $true; launches = 1; startAttempts = 1; last = $hist[0]; history = $hist } }
+  @{ name = 'memory-high'; window = 'Main'; fx = @{ now = '2026-12-07T14:20:00'; running = $true; started = $true; action = 'Waiting for Monitor Alerts'; rendererMB = 3420 }
+     cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T14:20:00'; ownedPid = 4242; startedByScheduler = $true; launches = 1; startAttempts = 1; last = $hist[0]; history = $hist } }
   @{ name = 'settings'; window = 'Settings'; fx = @{ now = '2026-12-07T10:42:00'; running = $false }; cfg = @{}; state = @{} }
   @{ name = 'activity'; window = 'Activity'; fx = @{ now = '2026-12-07T10:42:00'; running = $false }; cfg = @{}; state = @{ history = $hist } }
 )

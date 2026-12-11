@@ -591,7 +591,7 @@ if (-not $SkipUi) {
   Test 'ui: every window renders at 100/125/150 % without clipped text' {
     $out = Join-Path $TestRoot 'shots'
     $rows = & (Join-Path $Root 'tools\render-screenshots.ps1') -OutDir $out -PassThru
-    ShouldEq @($rows).Count 27 'renders'  # 9 scenarios x 3 scales
+    ShouldEq @($rows).Count 36 'renders'  # 12 scenarios x 3 scales
     $bad = @($rows | Where-Object Clipped -ne 'none'); Should ($bad.Count -eq 0) "no clipping ($($bad | ForEach-Object { "$($_.Scenario) $($_.Scale): $($_.Clipped)" }))"
   }
 }
