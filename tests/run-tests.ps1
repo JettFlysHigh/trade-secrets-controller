@@ -678,7 +678,9 @@ Test 'version: VERSION, ts-common and CHANGELOG agree' {
 }
 Test 'release: prepare-release dates the Unreleased section and release-notes extracts it' {
   $dir = Join-Path $TestRoot 'release'; New-Item -ItemType Directory -Force (Join-Path $dir 'src') | Out-Null
-  Copy-Item (Join-Path $Root 'CHANGELOG.md') $dir; Copy-Item (Join-Path $Src 'VERSION') (Join-Path $dir 'src')
+  # A sample changelog with an Unreleased entry (the real one may have an empty Unreleased section right after a release).
+  Set-Content (Join-Path $dir 'CHANGELOG.md') "# Changelog`n`n## [Unreleased]`n`n### Added`n- something new`n`n## [1.0.0] - 2026-12-10`n- first`n`n[Unreleased]: x`n" -Encoding UTF8
+  Copy-Item (Join-Path $Src 'VERSION') (Join-Path $dir 'src')
   $r = Run-Child "& '$Root\tools\prepare-release.ps1' -Version 9.8.7 -Date 2030-01-02 -Root '$dir'"; ShouldEq $r.Code 0 "prepare: $($r.Out)"
   ShouldEq ([IO.File]::ReadAllText((Join-Path $dir 'src\VERSION'))).Trim() '9.8.7' 'VERSION bumped'
   $log = [IO.File]::ReadAllText((Join-Path $dir 'CHANGELOG.md'))
