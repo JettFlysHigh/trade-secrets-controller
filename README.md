@@ -5,15 +5,15 @@
 [![CI](https://github.com/JettFlysHigh/trade-secrets-controller/actions/workflows/ci.yml/badge.svg)](https://github.com/JettFlysHigh/trade-secrets-controller/actions/workflows/ci.yml)
 
 Automatic market-hours scheduling for the Trade Secrets trading bot on Windows. A small scheduled task starts the bot
-before the open on NYSE trading days, shuts it down once it's idle after the close, and stays out of the way when you
-take over. A compact control window shows what is happening and lets you start, stop, pause and configure it. It runs
+before the open on NYSE trading days, shuts it down once it's idle after the close, and steps aside when you take
+manual control. A compact control window shows what is happening and lets you start, stop, pause and configure it. It runs
 on Windows PowerShell, which is built into Windows: nothing else to install, no administrator rights, no telemetry.
 
 > **Unofficial.** This project isn't affiliated with or endorsed by the makers of Trade Secrets. It contains no Trade
 > Secrets code. It only presses the app's own buttons and reads its local status.
 
 **Contents:** [Download and install](#download-and-install) · [Screenshots](#screenshots) · [Features](#features) ·
-[Requirements](#requirements) · [Using it](#using-it) · [Configuration](#configuration) ·
+[Requirements](#requirements) · [Usage](#usage) · [Configuration](#configuration) ·
 [Update, repair, rollback and uninstall](#update-repair-rollback-and-uninstall) ·
 [Known issues and limitations](#known-issues-and-limitations) · [Troubleshooting](#troubleshooting) ·
 [What it accesses](#what-it-accesses) · [Security](#security) · [Documentation](#documentation) · [For developers](#for-developers)
@@ -22,8 +22,8 @@ on Windows PowerShell, which is built into Windows: nothing else to install, no 
 
 1. Get the bot itself from its official releases page,
    [Freebie-Frenzy/rsa-frenzy-releases](https://github.com/Freebie-Frenzy/rsa-frenzy-releases/releases/latest)
-   (the Windows file is `trade-secrets-windows-x64.exe`). Put it anywhere you like; renaming it (for example to
-   `Trade Secrets.exe`) is fine.
+   (the Windows file is `trade-secrets-windows-x64.exe`). It can be stored in any folder and renamed (for example to
+   `Trade Secrets.exe`).
 2. Download **`TradeSecretsController-<version>.zip`** from the
    [latest release of this project](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest)
    (under **Assets**). Tip: right-click the ZIP > **Properties** > tick **Unblock** > **OK** before extracting, so
@@ -42,7 +42,7 @@ on Windows PowerShell, which is built into Windows: nothing else to install, no 
      `trade-secrets-windows-x64.exe` or `Trade Secrets.exe`);
    - registers the scheduled task and adds **Trade Secrets Control** to the Start menu and the desktop;
    - opens Trade Secrets Control.
-5. In Trade Secrets Control, click **Turn on**. From now on the bot starts and stops by itself on trading days.
+5. In Trade Secrets Control, click **Turn on**. The bot then starts and stops automatically on trading days.
 
 Optional: pin it with Start > All apps > right-click **Trade Secrets Control** > **Pin to Start**.
 
@@ -55,7 +55,7 @@ once and run Setup again, or tell it where the bot is, in Windows PowerShell ins
 
 Running from a clone of this repository works the same way: the runtime files are in [`src`](src).
 
-<details><summary>What Setup sets up (for the curious)</summary>
+<details><summary>Installation details</summary>
 
 - A Windows scheduled task, `\TradeSecretsController\Trade Secrets scheduler`, that runs a quick check every 5 minutes
   while you're signed in. It needs no administrator rights and opens no window.
@@ -109,9 +109,9 @@ The window shows the **Bot** and the **Schedule** as two separate statuses, the 
 - The Trade Secrets bot ([official releases](https://github.com/Freebie-Frenzy/rsa-frenzy-releases/releases/latest)).
 - You must be signed in to Windows for the automatic start and stop (the bot is a desktop app).
 
-## Using it
+## Usage
 
-| You want | Do this |
+| Task | How |
 |---|---|
 | Turn automatic scheduling on (first time) | Trade Secrets Control > **Turn on** |
 | Off for 24 hours | **Pause** (then **Resume**, or it resumes by itself) |
@@ -160,7 +160,7 @@ Your settings and activity log are kept in every case below unless you explicitl
   `%LOCALAPPDATA%\Programs\TradeSecretsController-1.1.0`) and double-click `Setup.cmd` there. The scheduled task and the shortcuts
   move to the new folder (updated in place, never duplicated). Settings in `%LOCALAPPDATA%\TradeSecretsController` are
   used as they are; settings kept next to the old copy's scripts (portable mode) are copied to the new data folder,
-  and the old folder isn't changed. Keep the old folder until you're happy with the new version, then delete it.
+  and the old folder isn't changed. Keep the old folder until the new version is working, then delete it.
   Extracting over the existing folder and running `Setup.cmd` again also works.
 - **Repair:** double-click `Setup.cmd` again in the installed folder. It re-registers the task and the shortcuts and
   keeps your settings.
@@ -198,7 +198,7 @@ folder, it stops and explains. Uninstall that copy first, or run `.\Setup.cmd -R
   misbehaving. Treat it as a convenience scheduler, not as a trading safety system.
 - **Time zones.** The 5-minute checks land exactly on 09:10 and 16:10 ET in time zones whose offset from Eastern Time
   is a whole number of 5-minute steps (all US zones).
-- **Live verification so far:** a full live trading day went cleanly on Dec 7, 2026: it opened the app and started the
+- **Live verification so far:** a full live trading day completed successfully on Dec 7, 2026: it opened the app and started the
   bot at 09:10 ET on the first attempt (verified through the status), checked it every 5 minutes through the session,
   and stopped and closed it at 16:10 ET once idle (verified). The renderer was 313 MB after the start and 460 MB just
   before the close; closing the app released it. Recovery from a real crash or a PC restart hasn't happened during a
@@ -249,8 +249,8 @@ stores or logs the bot's log messages, which can contain account details: it onl
 
 - [Excessive WebView2 memory growth during extended uptime](docs/BUG_REPORT.md): measurements, reproduction steps and
   evidence ([how the data was collected](docs/evidence/EVIDENCE.md)).
-- [Native automatic scheduling and bot lifecycle management](docs/NATIVE_SCHEDULING.md): the feature I'd love to see
-  built in, and how this controller works.
+- [Native automatic scheduling and bot lifecycle management](docs/NATIVE_SCHEDULING.md): a proposal for built-in
+  scheduling, and how this controller works.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version. [docs/RELEASING.md](docs/RELEASING.md): how versions and
   releases are made.
 
@@ -285,5 +285,5 @@ useful to the developers or to other users. I designed and tested it with a lot 
 
 ## License
 
-[MIT](LICENSE). Use, change or adapt any of it however you like. "Trade Secrets" is a third-party product and belongs
+[MIT](LICENSE): you may use, modify and redistribute it under those terms. "Trade Secrets" is a third-party product and belongs
 to its owners.
