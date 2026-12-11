@@ -61,12 +61,40 @@ PowerShell 5.1 is built in. No administrator rights are needed.
    ```
 
    This adds a scheduled task (`\TradeSecretsController\Trade Secrets scheduler`, every 5 minutes while
-   you're signed in) and a **Trade Secrets Control** shortcut on the desktop. Running it again updates
+   you're signed in) and a **Trade Secrets Control** shortcut in the Start menu (All apps) and on the desktop.
+   To pin it: Start > All apps > right-click **Trade Secrets Control** > Pin to Start. Running it again updates
    the task and keeps your settings. Add `-PlanOnly` to preview without changing anything.
 3. Open **Trade Secrets Control** and click **Turn on**. Scheduling is off until you do.
 
-To uninstall, run `.\uninstall.ps1` from the same folder. It removes the task and shortcut and keeps
+To uninstall, run `.\uninstall.ps1` from the same folder. It removes the task and shortcuts and keeps
 your settings and log in `%LOCALAPPDATA%\TradeSecretsController`.
+
+### How the automatic start and stop works
+
+- The scheduled task checks every 5 minutes, **with no window open**. Neither Trade Secrets Control nor the bot has
+  to be running; the task opens and starts the bot at 09:10 ET on trading days and stops and closes it after the close.
+- It only runs while you're **signed in to Windows**. After a restart that stops at the sign-in screen, nothing happens
+  until you sign in; the next 5-minute check then catches up (including the 09:15 and 09:20 retries).
+- If you stop or close the bot yourself, it stays off until the next trading day.
+
+### Turning automatic scheduling on and off
+
+| You want | Do this |
+|---|---|
+| Turn it on (first time) | Trade Secrets Control > **Turn on** |
+| Off for 24 hours | **Pause** (then **Resume**, or it resumes by itself) |
+| Off until you turn it back on | **Settings** > untick **Automatic scheduling** > Save. The task keeps running but does nothing. |
+| Stop the task entirely | Windows PowerShell: `Disable-ScheduledTask -TaskPath '\TradeSecretsController\' -TaskName 'Trade Secrets scheduler'` (`Enable-ScheduledTask` undoes it) |
+| Remove everything | `.\uninstall.ps1` |
+
+### Example: a full setup like the author's
+
+1. Install as above, with the real path to `Trade Secrets.exe`.
+2. Optional: to keep the task with your other scheduled tasks, set `"taskPath": "\\MyTasks\\"` in
+   `%LOCALAPPDATA%\TradeSecretsController\config.json`, then run `install.ps1` again (it moves the task).
+3. Open Trade Secrets Control, click **Turn on**, and pin it to Start.
+4. Optional: in Settings, adjust the start time and shutdown delay. Add NYSE closures the built-in calendar misses to
+   `extraHolidays` / `extraEarlyCloses` in config.json.
 
 ## Using it
 

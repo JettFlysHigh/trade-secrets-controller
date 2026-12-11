@@ -28,12 +28,14 @@ if ($others) { "WARNING: another task with the same name exists at $($others.Tas
 Register-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -Action $def.Action -Trigger $def.Trigger -Settings $def.Settings -Principal $def.Principal -Force | Out-Null
 "task: $($c.taskPath)$($c.taskName) (every 5 min from $($def.Trigger.StartBoundary))"
 
-if (-not $NoShortcut) {
-  $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Trade Secrets Control.lnk'
-  $w = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-  if ((Test-Path $lnk) -and $w.Arguments -notlike "*$PSScriptRoot\TradeSecretsControl.ps1*") { "shortcut left unchanged (an existing one points elsewhere): $lnk"; 'Done.'; return }
-  $w.TargetPath = $def.Shortcut.Target; $w.Arguments = $def.Shortcut.Arguments; $w.WorkingDirectory = $PSScriptRoot
-  $w.Description = 'Trade Secrets Controller'; $w.Save()
-  "shortcut: $lnk"
+if (-not $NoShortcut) {   # Start menu (All apps) and desktop
+  foreach ($dir in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) {
+    $lnk = Join-Path $dir 'Trade Secrets Control.lnk'
+    $w = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+    if ((Test-Path $lnk) -and $w.Arguments -notlike "*$PSScriptRoot\TradeSecretsControl.ps1*") { "shortcut left unchanged (an existing one points elsewhere): $lnk"; continue }
+    $w.TargetPath = $def.Shortcut.Target; $w.Arguments = $def.Shortcut.Arguments; $w.WorkingDirectory = $PSScriptRoot
+    $w.Description = 'Trade Secrets Controller'; $w.Save()
+    "shortcut: $lnk"
+  }
 }
 'Done. Open "Trade Secrets Control" and turn on automatic scheduling.'
