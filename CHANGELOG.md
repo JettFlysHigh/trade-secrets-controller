@@ -9,6 +9,9 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+### Changed
+- README links the VirusTotal file report of the v1.0.1 release ZIP (0 of 64 engines).
+
 ### Fixed
 - Setup no longer tells you to turn on automatic scheduling when an update kept it on.
 

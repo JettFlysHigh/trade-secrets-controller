@@ -29,6 +29,9 @@ on Windows PowerShell, which is built into Windows: nothing else to install, no 
    (under **Assets**). Tip: right-click the ZIP > **Properties** > tick **Unblock** > **OK** before extracting, so
    Windows doesn't warn about each script. Optional check: in Windows PowerShell,
    `Get-FileHash .\TradeSecretsController-<version>.zip` must match the line in the release's `SHA256SUMS.txt`.
+   Each release's notes link its VirusTotal file report (v1.0.1:
+   [0 of 64 engines flagged it](https://www.virustotal.com/gui/file/6d901cbe985a019c0760d33b0df9d8f765b009c6e60ea512885567bec2cd11ea),
+   2026-12-11).
 3. Extract it to a folder where it can stay and only you can change, for example
    `%LOCALAPPDATA%\Programs\TradeSecretsController-<version>` (not Downloads if you clean that folder: the scheduled
    task runs the scripts from there). Avoid a new folder directly under `C:\`: other accounts on the PC can write there,
