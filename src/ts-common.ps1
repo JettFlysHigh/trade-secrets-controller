@@ -124,7 +124,18 @@ function Test-TsConfig($c) {
   if ($c.overrideDate -and "$($c.overrideDate)" -notmatch '^\d{4}-\d{2}-\d{2}$') { $p += "overrideDate '$($c.overrideDate)' isn't a yyyy-MM-dd date" }
   foreach ($k in 'enabled', 'memoryRestartDuringSession') { if ($c.$k -isnot [bool]) { $p += "$(& $n $k) must be true or false" } }
   foreach ($d in @($c.extraHolidays) + @($c.extraEarlyCloses)) { if ("$d" -notmatch '^\d{4}-\d{2}-\d{2}$') { $p += "'$d' isn't a yyyy-MM-dd date" } }
+  # The task location must be the controller's own one-level folder (never \ or a Windows folder such as \Microsoft\...).
+  if (-not (Test-TsTaskLocation $c.taskPath $c.taskName)) { $p += "taskPath/taskName must be a single folder like \TradeSecretsController\ and a plain name (letters, digits, spaces, . _ - ( ))" }
+  if ($c.logFile -and -not (Test-TsLogPath $c.logFile)) { $p += "logFile must be a full local path ending in .log" }
   $p
+}
+function Test-TsTaskLocation($Path, $Name) {
+  "$Path" -match '^\\[A-Za-z0-9 _.()-]{1,64}\\$' -and "$Path" -notmatch '^\\Microsoft\\$' -and "$Path" -notmatch '\.\.' -and
+  "$Name" -match '^[A-Za-z0-9 _.()-]{1,100}$' -and "$Name" -notmatch '^\.+$'
+}
+function Test-TsLogPath($Path) {
+  # A full local path (drive letter, no UNC, no device or alternate-stream syntax) ending in .log.
+  "$Path" -match '^[A-Za-z]:\\' -and "$Path" -notmatch '[*?"<>|]|:.*:' -and "$Path" -match '\.log$' -and "$Path" -notmatch '\\\.\.?\\'
 }
 function Get-TsConfig { ConvertTo-TsConfig (Read-TsJson $TsConfigFile) }   # throws if the file is corrupt
 function Update-TsConfig([scriptblock]$Change) {
@@ -136,7 +147,7 @@ function Update-TsConfig([scriptblock]$Change) {
     Write-TsJson $TsConfigFile $c; $c
   } finally { Exit-TsLock $l }
 }
-function Get-TsLogFile { try { $c = Get-TsConfig; if ($c.logFile) { return $c.logFile } } catch { }; Join-Path $TsRoot 'controller.log' }
+function Get-TsLogFile { try { $c = Get-TsConfig; if ($c.logFile -and (Test-TsLogPath $c.logFile)) { return $c.logFile } } catch { }; Join-Path $TsRoot 'controller.log' }
 
 # ---------- state ----------
 function New-TsState {
@@ -269,8 +280,12 @@ function Get-TsBotProcesses {
     [pscustomobject]@{ Id = $_.Id; Path = $_.Path; HasWindow = ($_.MainWindowHandle -ne [IntPtr]::Zero); Handle = $_.MainWindowHandle; StartTime = $st } })
 }
 function Get-TsProcessTable {
-  @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine | ForEach-Object {
-    [pscustomobject]@{ Id = [int]$_.ProcessId; ParentId = [int]$_.ParentProcessId; Name = $_.Name; CommandLine = $_.CommandLine } })
+  # Ids, parents and names of all processes (to find the bot's descendants); command lines only of WebView2 processes
+  # (to tell the renderer apart), never of anything else.
+  $cl = @{}
+  foreach ($w in @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -Property ProcessId, CommandLine)) { $cl[[int]$w.ProcessId] = $w.CommandLine }
+  @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name | ForEach-Object {
+    [pscustomobject]@{ Id = [int]$_.ProcessId; ParentId = [int]$_.ParentProcessId; Name = $_.Name; CommandLine = $cl[[int]$_.ProcessId] } })
 }
 function Get-TsStatusRaw { Invoke-RestMethod -Uri $TsStatusUrl -TimeoutSec 5 }   # throws when unavailable
 function Get-TsStatusOwnerPid {
@@ -334,23 +349,31 @@ function Test-TsButton([string]$Name) {
   if ([TsWin]::IsIconic($w[0].Handle)) { return $true }   # a minimized WebView2 hides its controls; Invoke-TsButton restores it first
   [bool](Find-TsButton $w[0].Handle $Name)
 }
-function Invoke-TsButton([string]$Name) {
+function Invoke-TsButton([string]$Name, [scriptblock]$Guard) {
+  # Order matters (find the button, then the guard, then Invoke); tests/run-tests.ps1 mocks this function in the same
+  # order, so keep the two in step.
   # Presses a button in the bot window. A minimized WebView2 hides its controls, so restore it without activation
   # (no focus steal), press, then re-minimize. Returns $true when the button was found and invoked.
+  # -Guard runs after the window is restored and the button is found, immediately before the press, so a final safety
+  # check (Stop: the bot is still idle) is as close to the press as possible. A non-null result from it cancels the press:
+  # nothing is pressed, $false is returned and the result is left in $script:TsGuardRefusal.
   Assert-TsLive "press $Name"
-  $w = @(Get-TsBotProcesses | Where-Object HasWindow); if ($w.Count -ne 1) { return $false }
+  $script:TsGuardRefusal = $null
+  $w = @(Get-TsBotProcesses); if ($w.Count -ne 1 -or -not $w[0].HasWindow) { return $false }   # one instance only: never press in a window another instance's status vouched for
   Initialize-TsUia; $h = $w[0].Handle; $wasMin = [TsWin]::IsIconic($h)
   if ($wasMin) { [void][TsWin]::ShowWindow($h, 4) }   # SW_SHOWNOACTIVATE
   try {
     $b = Wait-TsCondition { Find-TsButton $h $Name } 15
     if (-not $b) { return $false }
-    $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Seconds 1; $true
+    $p = $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)   # resolved before the guard: nothing slow after it
+    if ($Guard) { $refusal = & $Guard; if ($null -ne $refusal) { $script:TsGuardRefusal = $refusal; return $false } }
+    $p.Invoke(); Start-Sleep -Seconds 1; $true
   } finally { if ($wasMin) { [void][TsWin]::ShowWindow($h, 7) } }   # SW_SHOWMINNOACTIVE
 }
 function Close-TsWindow {
   # Fallback when the app has no "Close window" button: the standard window Close.
   Assert-TsLive 'close window'
-  $w = @(Get-TsBotProcesses | Where-Object HasWindow); if ($w.Count -ne 1) { return $false }
+  $w = @(Get-TsBotProcesses); if ($w.Count -ne 1 -or -not $w[0].HasWindow) { return $false }
   Initialize-TsUia
   [Windows.Automation.AutomationElement]::FromHandle($w[0].Handle).GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); $true
 }
@@ -433,31 +456,56 @@ function Start-TsBot([switch]$AllowLaunch, [switch]$AllowPress) {
   if (Wait-TsCondition { $s = Get-TsStatus; $s.Valid -and $s.Started } 30) { $r.Ok = $true; $r.Code = 'started'; $r.Message = 'started (verified)'; return $r }
   $r.Code = 'not-started'; $r.Message = 'Start was pressed, but the bot never reported started'; $r
 }
+function Test-TsStopStillSafe {
+  # Final check before Stop is pressed (runs inside Invoke-TsButton, after the button is found). $null = safe to press;
+  # otherwise the refusal result. Full validation first (bot's own process, one instance), then one more raw read so the
+  # last idle reading is as late as possible.
+  $st = Get-TsStatus
+  if (-not $st.Valid) { return (New-TsResult $false 'status-unavailable' "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason)), so nothing was stopped") }
+  if (@(Get-TsBotProcesses).Count -gt 1) { return (New-TsResult $false 'multiple-instances' 'more than one Trade Secrets process is running, so nothing was stopped') }
+  if (-not $st.Started) { return (New-TsResult $true 'already-stopped' 'the bot had already stopped') }
+  if (-not $st.Idle) { return (New-TsResult $false 'busy' "busy: $($st.Action)") }
+  # This last read isn't re-checked for ownership: it can only refuse, or confirm what the owned read just above said.
+  try { $raw = Get-TsStatusRaw } catch { $raw = $null }
+  if ($null -eq $raw -or $raw -is [string] -or $raw -is [array] -or $raw.started -isnot [bool]) {
+    return (New-TsResult $false 'status-unavailable' "the bot's status couldn't be read just before Stop, so nothing was stopped")
+  }
+  if (-not $raw.started -or "$($raw.current_action)" -ne $TsIdleAction) { return (New-TsResult $false 'busy' "busy: $($raw.current_action)") }
+  $null
+}
 function Stop-TsBot([switch]$Close, [switch]$Force) {
   # Stops (and optionally closes) the bot, only on positively verified status:
   #   - status must be valid, from the bot's own process (else nothing happens);
-  #   - without -Force the bot must report the idle action in two reads 2 s apart, immediately before Stop is pressed;
+  #   - without -Force the bot must report the idle action in a first read, and again (at least 2 s later) in a final
+  #     check that runs after the window is restored and the Stop button is found, immediately before the press;
+  #   - the final check re-validates the status (bot's own process, one instance) and then re-reads the endpoint once
+  #     more, so the last idle reading is one local HTTP request before the press;
   #   - the window is closed only after a valid status reports started=false.
-  # Limitation of external automation: an alert arriving between the last idle read and the button press cannot be
-  # detected from outside the app. The gap is normally a second or two; it is longer when the window was minimized and
-  # has to be restored first (up to ~15 s while the page redraws). Only the app itself can make Stop atomic.
+  # Limitation of external automation: an alert arriving after that last idle read and before the app handles the
+  # press cannot be detected from outside the app. The remaining gap is one local status request plus the UI Automation
+  # Invoke call (expected well under a second; not measured against the real app). Only the app itself can make Stop
+  # atomic. Restoring a minimized window (up to ~15 s) now happens before the final check, not after it.
   $r = $null
   $st = Get-TsStatus
   if (-not $st.Valid) { return (New-TsResult $false 'status-unavailable' "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason)), so nothing was stopped") }
   if (@(Get-TsBotProcesses | Where-Object HasWindow).Count -gt 1) { return (New-TsResult $false 'multiple-windows' 'more than one Trade Secrets window is open') }
+  # Status is accepted from any bot process, so with two instances (one hidden) the idle one could vouch for the busy one.
+  if (@(Get-TsBotProcesses).Count -gt 1) { return (New-TsResult $false 'multiple-instances' 'more than one Trade Secrets process is running, so nothing was stopped') }
   if ($st.Started) {
     if (-not $Force) {
       if (-not $st.Idle) { return (New-TsResult $false 'busy' "busy: $($st.Action)") }
       Start-TsSleep 2
-      $st = Get-TsStatus
-      if (-not $st.Valid) { return (New-TsResult $false 'status-unavailable' "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason)), so nothing was stopped") }
-      if ($st.Started -and -not $st.Idle) { return (New-TsResult $false 'busy' "busy: $($st.Action)") }
     }
-    if ($st.Started) {
-      $r = New-TsResult $false '' ''; $r.Pressed = $true
-      if (-not (Invoke-TsButton 'Stop')) { $r.Code = 'no-stop-button'; $r.Message = "the Stop button wasn't found"; return $r }
+    $guard = if ($Force) { $null } else { ${function:Test-TsStopStillSafe} }
+    $r = New-TsResult $false '' ''
+    if (Invoke-TsButton 'Stop' -Guard $guard) {
+      $r.Pressed = $true
       if (-not (Wait-TsCondition { $s = Get-TsStatus; $s.Valid -and -not $s.Started } 60)) { $r.Code = 'still-started'; $r.Message = 'Stop was pressed, but the bot still reports it is running'; return $r }
-    }
+    } elseif ($script:TsGuardRefusal) {
+      $x = $script:TsGuardRefusal; $script:TsGuardRefusal = $null
+      if ($x.Code -ne 'already-stopped') { return $x }
+      $r = $null   # it stopped on its own: nothing was pressed; continue to the close step
+    } else { $r.Code = 'no-stop-button'; $r.Message = "the Stop button wasn't found"; return $r }   # Pressed stays false
   }
   $didStop = [bool]$r   # Stop was pressed and verified above
   $done = { param($ok, $code, $msg) $x = New-TsResult $ok $code $msg; $x.Pressed = $didStop; $x }

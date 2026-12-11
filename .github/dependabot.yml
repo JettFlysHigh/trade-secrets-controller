@@ -1,0 +1,10 @@
+# Keeps the SHA-pinned GitHub Actions current (weekly pull requests; free). Actions only: the scripts have no package
+# dependencies. The gitleaks and PSScriptAnalyzer versions pinned in ci.yml are updated by hand (bump the version and
+# the SHA-256 together).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

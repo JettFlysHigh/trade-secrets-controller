@@ -32,7 +32,7 @@ function Reset-Mock {
     Now = [datetime]'2026-12-07T09:10:05'; Procs = @(); Status = $null; Owner = $null; Table = @(); Crash = @()
     Boot = [datetime]'2026-12-01T08:00:00'; Calls = (New-Object Collections.ArrayList)
     Buttons = @{ 'Start' = $true; 'Stop' = $true; 'Close window' = $true }
-    StartWorks = $true; StopWorks = $true; OnSleep = $null; OnLaunch = $null
+    StartWorks = $true; StopWorks = $true; OnSleep = $null; OnLaunch = $null; BeforeGuard = $null
   }
   Remove-Item (Join-Path $env:TSC_DATA_DIR '*') -Force -ErrorAction SilentlyContinue
 }
@@ -55,9 +55,13 @@ function Invoke-TsLaunch([string]$Exe) {
 }
 function Send-TsToast([string]$Title, [string]$Body) { [void]$M.Calls.Add("toast $Title") }
 function Test-TsButton([string]$Name) { @($M.Procs | Where-Object HasWindow).Count -eq 1 -and $M.Buttons[$Name] }
-function Invoke-TsButton([string]$Name) {
+function Invoke-TsButton([string]$Name, [scriptblock]$Guard) {
+  # Mirrors the real order: find the window and button, then the guard, then the press.
+  $script:TsGuardRefusal = $null
+  if (@($M.Procs | Where-Object HasWindow).Count -ne 1 -or -not $M.Buttons[$Name]) { [void]$M.Calls.Add("press $Name"); return $false }
+  if ($M.BeforeGuard) { $f = $M.BeforeGuard; $M.BeforeGuard = $null; & $f }   # e.g. an alert arriving while the window is restored
+  if ($Guard) { [void]$M.Calls.Add("guard $Name"); $x = & $Guard; if ($null -ne $x) { $script:TsGuardRefusal = $x; return $false } }
   [void]$M.Calls.Add("press $Name")
-  if (@($M.Procs | Where-Object HasWindow).Count -ne 1 -or -not $M.Buttons[$Name]) { return $false }
   switch ($Name) {
     'Start' { if ($M.StartWorks) { $M.Status.started = $true; $M.Status.current_action = $TsIdleAction } }
     'Stop' { if ($M.StopWorks) { $M.Status.started = $false; $M.Status.current_action = 'Stopped' } }
@@ -175,6 +179,34 @@ Test 'stop: idle twice -> Stop, verified stopped, then closed' {
   $r = Stop-TsBot -Close; Should $r.Ok 'ok'; ShouldEq $r.Code 'closed' 'code'
   ShouldEq (Count 'press Stop') 1 'Stop presses'; ShouldEq (Count 'press Close window') 1 'close presses'
 }
+Test 'stop: an alert while the window is restored (after the button is found) cancels the stop' {
+  Set-Bot; $M.BeforeGuard = { $M.Status.current_action = 'Placing order' }
+  $r = Stop-TsBot -Close; ShouldEq $r.Code 'busy' 'code'; ShouldEq (Count 'press*') 0 'presses'; ShouldEq (Count 'guard Stop') 1 'final check ran'
+}
+Test 'stop: the final check runs after the 2 s wait and immediately before the press' {
+  Set-Bot
+  $r = Stop-TsBot; Should $r.Ok 'ok'
+  $i = [array]::IndexOf($M.Calls.ToArray(), 'sleep 2'); $g = [array]::IndexOf($M.Calls.ToArray(), 'guard Stop'); $p = [array]::IndexOf($M.Calls.ToArray(), 'press Stop')
+  Should ($i -ge 0 -and $g -gt $i -and $p -eq $g + 1) "order sleep < guard < press ($($M.Calls -join ', '))"
+}
+Test 'stop: status lost or a second instance appearing just before the press cancels the stop' {
+  Set-Bot; $M.BeforeGuard = { $M.Status = $null }
+  ShouldEq (Stop-TsBot -Close).Code 'status-unavailable' 'status lost'; ShouldEq (Count 'press*') 0 'presses'
+  Reset-Mock; Set-Bot; $M.BeforeGuard = { $M.Procs = @($M.Procs) + [pscustomobject]@{ Id = 300; Path = $FakeExe; HasWindow = $false; Handle = [IntPtr]0 } }
+  ShouldEq (Stop-TsBot -Close).Code 'multiple-instances' 'second instance'; ShouldEq (Count 'press*') 0 'presses (instance)'
+}
+Test 'stop: a bot that stopped on its own before the press is closed without pressing Stop' {
+  Set-Bot; $M.BeforeGuard = { $M.Status.started = $false; $M.Status.current_action = 'Stopped' }
+  $r = Stop-TsBot -Close; ShouldEq $r.Code 'closed' 'code'; ShouldEq (Count 'press Stop') 0 'no Stop press'; Should (-not $r.Pressed) 'not pressed'
+}
+Test 'stop: a Stop button that is not found is not recorded as pressed' {
+  Set-Bot; $M.Buttons['Stop'] = $false
+  $r = Stop-TsBot -Close; ShouldEq $r.Code 'no-stop-button' 'code'; Should (-not $r.Pressed) 'not pressed'
+}
+Test 'stop: -Force has no final idle check' {
+  Set-Bot -Action 'Placing order'
+  $r = Stop-TsBot -Force; Should $r.Ok 'ok'; ShouldEq (Count 'guard*') 0 'no guard'
+}
 Test 'stop: never closes when the bot still reports started' {
   Set-Bot; $M.StopWorks = $false
   $r = Stop-TsBot -Close; ShouldEq $r.Code 'still-started' 'code'; ShouldEq (Count 'press Close window') 0 'close presses'
@@ -186,6 +218,22 @@ Test 'stop: -Force stops a busy bot (confirmed manual stop only)' {
 Test 'stop: refuses with two windows open' {
   Set-Bot; $M.Procs = @($M.Procs) + [pscustomobject]@{ Id = 101; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2 }
   $r = Stop-TsBot -Close; ShouldEq $r.Code 'multiple-windows' 'code'; ShouldEq (Count 'press*') 0 'presses'
+}
+Test 'stop: refuses when a second, windowless instance could vouch for the visible one' {
+  # Instance 100 (hidden) owns the status port and reports idle; instance 200 has the window and may be mid-trade.
+  Set-Bot -Id 100; $M.Procs = @([pscustomobject]@{ Id = 100; Path = $FakeExe; HasWindow = $false; Handle = [IntPtr]0 },
+                               [pscustomobject]@{ Id = 200; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2 })
+  $r = Stop-TsBot -Close; ShouldEq $r.Code 'multiple-instances' 'code'; Should (-not $r.Ok) 'not ok'; ShouldEq (Count 'press*') 0 'presses'
+  $r = Stop-TsBot -Force; ShouldEq $r.Code 'multiple-instances' 'forced code'; ShouldEq (Count 'press*') 0 'forced presses'
+}
+Test 'supply chain: the app downloads nothing and the repo ships no executables' {
+  # The only network call is the bot's own status endpoint on 127.0.0.1; no installer or script fetches code.
+  $net = Get-ChildItem $Root -Recurse -Include *.ps1, *.cmd | Where-Object { $_.FullName -notmatch '\\(tests|dist)\\' } |
+    Select-String -Pattern 'Invoke-WebRequest|Invoke-RestMethod|DownloadFile|DownloadString|Start-BitsTransfer|WebClient|\biwr\b|\birm\b|curl|wget'
+  foreach ($h in $net) { Should ($h.Line -match 'Invoke-RestMethod -Uri \$TsStatusUrl') "no download in $($h.Filename):$($h.LineNumber)" }
+  Should ($TsStatusUrl -like 'http://127.0.0.1:*') 'status endpoint is local'
+  $bin = @(git -C $Root ls-files | Where-Object { $_ -match '\.(exe|dll|msi|sys|scr|com|bat|vbs|js|jar|zip)$' })
+  ShouldEq ($bin -join ', ') '' 'tracked executables or archives'
 }
 
 # ================= scheduler: launch and Start =================
@@ -410,7 +458,7 @@ Test 'dry run with a corrupt state file does not create a backup' {
 }
 Test 'test mode: the real side-effect functions refuse to run' {
   foreach ($k in 'Launch', 'Press', 'CloseWin', 'Toast') {
-    $threw = $false; try { & $Real[$k] 'x' 'y' } catch { $threw = $_.Exception.Message -like 'blocked in test mode*' }
+    $threw = $false; try { if ($k -eq 'Press') { & $Real[$k] 'x' { $null } } else { & $Real[$k] 'x' 'y' } } catch { $threw = $_.Exception.Message -like 'blocked in test mode*' }
     Should $threw "$k blocked"
   }
 }
@@ -433,6 +481,16 @@ Test 'config: invalid values are rejected and the file is kept' {
   New-Env; $before = Get-Content $TsConfigFile -Raw
   $threw = $false; try { [void](Update-TsConfig { param($c) $c.launchAtET = 'soon' }) } catch { $threw = $true }
   Should $threw 'update throws'; ShouldEq (Get-Content $TsConfigFile -Raw) $before 'file unchanged'
+}
+Test 'config: task location and log path are validated' {
+  foreach ($ok in @(@('\TradeSecretsController\', 'Trade Secrets scheduler'), @('\TscTest-1a2b3c4d\', 'x (2)'))) { Should (Test-TsTaskLocation $ok[0] $ok[1]) "accepts $($ok -join '')" }
+  foreach ($bad in @(@('\', 'x'), @('\Microsoft\', 'x'), @('\Microsoft\Windows\Defrag\', 'ScheduledDefrag'), @('\A\', 'a\b'), @('\..\', 'x'), @('TradeSecretsController', 'x'), @('\A\', ''))) {
+    Should (-not (Test-TsTaskLocation $bad[0] $bad[1])) "rejects $($bad -join ' | ')"
+  }
+  Should (Test-TsLogPath 'D:\Logs\tsc.log') 'accepts a local .log path'
+  foreach ($bad in @('\\server\share\tsc.log', 'C:\Windows\win.ini', 'tsc.log', 'C:\x\a.log:stream.log', 'C:\x\..\a.log', 'C:\x\*.log')) { Should (-not (Test-TsLogPath $bad)) "rejects $bad" }
+  $c = ConvertTo-TsConfig ([pscustomobject]@{ logFile = 'C:\Windows\win.ini' }); Should (@(Test-TsConfig $c).Count -gt 0) 'config rejects a non-.log file'
+  New-Env @{ logFile = 'C:\Windows\win.ini' }; ShouldEq (Get-TsLogFile) (Join-Path $TsRoot 'controller.log') 'an invalid log path falls back to the data folder'
 }
 Test 'config: unreadable settings stop the scheduler safely' {
   Set-Content $TsConfigFile 'not json{'; Set-Bot -Off
@@ -658,6 +716,22 @@ Test 'install: install, repair, update from another folder (settings carried ove
     $r = Run-Child "& '$b\uninstall.ps1' -RemoveData" $eb; ShouldEq $r.Code 0 "remove data: $($r.Out)"
     Should (-not (Test-Path (Join-Path $b 'config.json')) -and -not (Test-Path (Join-Path $b 'state.json'))) 'data removed'
     Should (Test-Path (Join-Path $b 'install.ps1')) 'scripts kept'
+  } finally { Remove-TsSandbox $box }
+}
+Test 'uninstall: never removes a task that does not run this controller' {
+  $box = New-TsSandbox
+  try {
+    $act = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\cmd.exe" -Argument '/c rem'
+    Register-ScheduledTask -TaskPath $box.TaskPath -TaskName 'Other app task' -Action $act -Settings (New-ScheduledTaskSettingsSet) | Out-Null
+    $a = New-TsCopy (Join-Path $box.Dir 'u'); $ea = & $box.Env $a
+    Set-Content (Join-Path $a 'config.json') (@{ taskPath = $box.TaskPath; taskName = 'Other app task' } | ConvertTo-Json) -Encoding UTF8
+    $r = Run-Child "& '$a\uninstall.ps1'" $ea; ShouldEq $r.Code 0 "uninstall: $($r.Out)"
+    ShouldLike $r.Out "*doesn't run ts-scheduler.ps1*" 'explains'; ShouldEq @(Get-SandboxTasks $box).Count 1 'foreign task kept'
+    Set-Content (Join-Path $a 'config.json') (@{ taskPath = '\Microsoft\Windows\Defrag\'; taskName = 'ScheduledDefrag' } | ConvertTo-Json) -Encoding UTF8
+    $r = Run-Child "& '$a\uninstall.ps1'" $ea; ShouldLike $r.Out '*unexpected task location*' 'refuses a Windows task location'
+    Set-Content (Join-Path $a 'config.json') (@{ taskPath = $box.TaskPath; taskName = 'Other app task'; exePath = $FakeExe } | ConvertTo-Json) -Encoding UTF8
+    $r = Run-Child "& '$a\install.ps1' -NoShortcut" $ea; Should ($r.Code -ne 0) "install refuses: $($r.Out)"; ShouldLike $r.Out "*already exists and doesn't run this controller*" 'explains'
+    $t = @(Get-SandboxTasks $box); ShouldEq $t.Count 1 'still one task'; ShouldLike $t[0].Actions[0].Execute '*cmd.exe' 'foreign task unchanged'
   } finally { Remove-TsSandbox $box }
 }
 
