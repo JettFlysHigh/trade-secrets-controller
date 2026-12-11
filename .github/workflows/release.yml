@@ -39,6 +39,14 @@ jobs:
       - name: Package
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\package.ps1 -OutDir dist
+      - name: Check the package (contents and SHA256SUMS; no personal data, logs or keys)
+        shell: powershell
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $v = $env:TAG.TrimStart('v')
+          node .github/actions/baseline/repo-check.mjs --package "dist/TradeSecretsController-$v.zip" --sums dist/SHA256SUMS.txt
+          if ($LASTEXITCODE) { throw 'release package check failed' }
       - name: Create the GitHub release
         shell: powershell
         env:
