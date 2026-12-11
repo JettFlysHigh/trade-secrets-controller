@@ -133,6 +133,8 @@ function New-TscWindow([string]$Xaml) {
   # Put the shared styles inside the window before parsing, so StaticResource lookups resolve.
   $i = $Xaml.IndexOf('>', $Xaml.IndexOf('<Window')) + 1
   $w = [Windows.Markup.XamlReader]::Parse($Xaml.Insert($i, "<Window.Resources>$styles</Window.Resources>"))
+  $ico = Join-Path $PSScriptRoot 'app.ico'
+  if (Test-Path $ico) { try { $w.Icon = [Windows.Media.Imaging.BitmapFrame]::Create((New-Object Uri $ico)) } catch { } }
   $w.Add_SourceInitialized({ param($sender)
     try {   # dark title bar (Windows 10 20H1+ / 11); ignored elsewhere
       $h = (New-Object Windows.Interop.WindowInteropHelper($sender)).Handle; $on = 1

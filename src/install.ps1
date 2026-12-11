@@ -42,6 +42,7 @@ if (-not $NoShortcut) {   # Start menu (All apps) and desktop
     $w = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
     if ((Test-Path $lnk) -and $w.Arguments -notlike "*$PSScriptRoot\TradeSecretsControl.ps1*") { "shortcut left unchanged (an existing one points elsewhere): $lnk"; continue }
     $w.TargetPath = $def.Shortcut.Target; $w.Arguments = $def.Shortcut.Arguments; $w.WorkingDirectory = $PSScriptRoot
+    $ico = Join-Path $PSScriptRoot 'app.ico'; if (Test-Path $ico) { $w.IconLocation = "$ico,0" }
     $w.Description = 'Trade Secrets Controller'; $w.Save()
     "shortcut: $lnk"
   }
