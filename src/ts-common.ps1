@@ -777,7 +777,7 @@ function Get-TsView {
   } else { $v.Scheduling = 'On'; $v.SchedulingTone = 'ok' }
 
   if (-not $ConfigError -and $c.enabled -and -not $v.Banner) {
-    if (-not $Task -or -not $Task.Installed) { $v.Banner = "The scheduler isn't installed. Run install.ps1 to set it up."; $v.BannerTone = 'fail' }
+    if (-not $Task -or -not $Task.Installed) { $v.Banner = "The scheduler isn't installed. Run Setup.cmd in the controller's folder to set it up."; $v.BannerTone = 'fail' }
     elseif ($Task.State -eq 'Disabled') { $v.Banner = 'The scheduler task is disabled in Task Scheduler.'; $v.BannerTone = 'warn' }
     elseif (-not $s.lastRun -or ($Now - [datetime]$s.lastRun).TotalMinutes -gt 15) { $v.Banner = "The scheduler hasn't run in the last 15 minutes."; $v.BannerTone = 'warn' }
   }
