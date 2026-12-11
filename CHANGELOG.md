@@ -1,0 +1,80 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+`## [Unreleased]` lists changes on `main` that are not in a release yet; [`src/VERSION`](src/VERSION) holds the version
+they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEASING.md).
+
+## [Unreleased]
+
+The first versioned release. The development steps that led to it are listed under
+[Development history before 1.0.0](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/CHANGELOG.md#development-history-before-100-from-commit-history-unversioned).
+
+### Added
+
+- Automatic market-hours scheduling for the Trade Secrets bot: a scheduled task checks every 5 minutes while you're
+  signed in, opens the app and starts the bot at 09:10 ET on trading days (up to two retries, 5 minutes apart), and stops
+  and closes it after the close (16:10 ET, or 13:10 ET on early-close days) only once the bot reports it's idle. If it's
+  still busy at the shutdown deadline (19:00 ET by default) it's left running and you're notified.
+- Built-in NYSE calendar (weekends, holidays, early closes, daylight saving, any local time zone), plus `extraHolidays`
+  and `extraEarlyCloses` in `config.json`.
+- Manual control always wins: a manual stop or close pauses automation until the next trading day; Pause turns it off
+  for 24 hours.
+- Fail-safe behaviour: nothing is stopped or restarted unless a valid status from the bot's own process confirms it's
+  safe; daily limits on launches and start attempts; crash and PC-restart recovery during the session; optional
+  memory-triggered restart while idle (off by default).
+- The Trade Secrets Control window: bot and schedule status, next automatic start or stop with a countdown over today's
+  session, last activity, page memory, Start/Stop bot, Pause/Resume, Settings, Activity and Details. Own taskbar button
+  and icon.
+- Installer for the current user without administrator rights: double-click `Setup.cmd` / `Uninstall.cmd`; Setup finds
+  the bot (official file name `trade-secrets-windows-x64.exe` or a renamed copy) and creates Start menu and desktop
+  shortcuts. Turn on registers the scheduled task itself if it's missing.
+- Release packaging: `tools/package.ps1` builds `TradeSecretsController-<version>.zip` (runtime files, README, LICENSE,
+  CHANGELOG in one folder) and `SHA256SUMS.txt`, and fails if a required file is missing. A tag `vX.Y.Z` on `main`
+  publishes a GitHub release through `.github/workflows/release.yml`; CI builds and checks the package on every push.
+- One version source, `src/VERSION`, shown at the bottom of the Settings window and in Details.
+- Install, update, repair and uninstall handling in `install.ps1` / `uninstall.ps1`:
+  - Setup refuses an incomplete copy (every file in `src/MANIFEST.txt` and a valid `VERSION` must be present).
+  - Setup detects existing installations (scheduler tasks that run `ts-scheduler.ps1` in any task folder, shortcuts that
+    open `TradeSecretsControl.ps1`, existing data) and updates the task and shortcuts in place instead of adding
+    duplicates. It refuses to add a second scheduler task next to another copy's unless you pass `-ReplaceExisting`.
+  - Running Setup from a new folder moves the task and shortcuts to the new copy; settings, state and activity log in
+    a portable copy (`config.json` next to the old scripts) are copied to the new data folder; the old copy isn't changed.
+  - `Setup.cmd -PlanOnly` shows what would be done without changing anything; `Setup.cmd -Status` shows the installed
+    version, install and data folders, task state and last result, and shortcuts.
+  - `Uninstall.cmd` keeps settings and the activity log unless you add `-RemoveData`, and leaves a task alone that now
+    runs another copy.
+- Documentation: WebView2 memory growth report with measured evidence (`docs/BUG_REPORT.md`, `docs/evidence/`), native
+  scheduling proposal (`docs/NATIVE_SCHEDULING.md`), release process (`docs/RELEASING.md`), security policy
+  (`SECURITY.md`).
+- Automated tests (mocked bot, clock and status; no real app, brokerage or network) run in GitHub Actions on every push.
+
+### Fixed
+
+- Keyboard focus is shown with a focus ring only when you navigate with the keyboard, not after mouse clicks.
+
+## Development history before 1.0.0 (from commit history, unversioned)
+
+These commits were made before the project had version numbers; none of them was released. Until 1.0.0 the code
+carried an internal label "2.0.0" (it followed an earlier private set of scripts); that label was never a release and
+is replaced by `src/VERSION`.
+
+| Date | Commit | Change |
+|---|---|---|
+| 2026-12-07 | `92da9cd` | Trade Secrets Controller: market-hours scheduling, WebView2 memory report and native scheduling proposal |
+| 2026-12-07 | `0161245` | Review fixes: safer restarts and manual-close detection, clearer errors, doc accuracy |
+| 2026-12-07 | `cc22994` | Docs: record the first full live trading day with v2 (Dec 7, 2026) |
+| 2026-12-08 | `5c5556d` | Docs: full live trading day results and memory data; daily shutdown is a mitigation, not a fix |
+| 2026-12-08 | `1eba4bf` | README: exact test count (72 in CI, 71 locally) |
+| 2026-12-10 | `6445a30` | Start menu shortcut, and README: how the automatic start works, turning it on/off, example full setup |
+| 2026-12-10 | `bec5d63` | Recognize the official download name (trade-secrets-windows-x64.exe) and auto-find the bot at install; link the official releases |
+| 2026-12-10 | `b68a14d` | App icon: gradient tile with a rising trend line, used by the window and the Start/desktop shortcuts (tools/make-icon.ps1) |
+| 2026-12-10 | `77295ba` | Double-click setup and uninstall; Turn on sets up the scheduler itself |
+| 2026-12-10 | `9bc0556` | Control window redesign to match RGB Lights |
+| 2026-12-10 | `f07afe8` | Control window: session console redesign |
+| 2026-12-10 | `d282988` | Control window: refinement pass |
+| 2026-12-10 | `3b21227` | Own taskbar button and icon instead of PowerShell's |
+
+[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/commits/main

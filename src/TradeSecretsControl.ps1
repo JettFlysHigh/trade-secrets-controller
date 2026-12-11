@@ -59,6 +59,7 @@ $script:Icons = @{
 }
 $styles = @"
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Style x:Key="KbFocus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border Margin="-3" CornerRadius="9" BorderThickness="2" BorderBrush="$($Theme.Focus)" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
   <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
   <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
   <Duration x:Key="Dur">$Dur</Duration>
@@ -77,7 +78,7 @@ $styles = @"
     <Setter Property="Background" Value="$($Theme.Subtle)"/>
     <Setter Property="Height" Value="34"/>
     <Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KbFocus}"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
@@ -85,7 +86,7 @@ $styles = @"
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="$($Theme.Focus)"/></Trigger>
+            
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Background" Value="$($Theme.Subtle)"/><Setter TargetName="B" Property="Opacity" Value="0.5"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -117,7 +118,7 @@ $styles = @"
     </Style.Triggers>
   </Style>
   <Style x:Key="Ghost" TargetType="ButtonBase">
-    <Setter Property="Foreground" Value="$($Theme.Text2)"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Foreground" Value="$($Theme.Text2)"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource KbFocus}"/>
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="ButtonBase">
         <Border x:Name="B" Background="Transparent" CornerRadius="6" BorderThickness="1.5" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
@@ -125,7 +126,7 @@ $styles = @"
         </Border>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="$($Theme.Subtle)"/><Setter Property="Foreground" Value="$($Theme.Text)"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="$($Theme.Focus)"/></Trigger>
+          
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.45"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
@@ -136,7 +137,7 @@ $styles = @"
   </Style>
   <Style x:Key="Master" TargetType="ToggleButton">
     <Setter Property="Width" Value="56"/><Setter Property="Height" Value="30"/><Setter Property="Cursor" Value="Hand"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KbFocus}"/>
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="ToggleButton">
         <Grid>
@@ -161,7 +162,7 @@ $styles = @"
             </Storyboard></BeginStoryboard></Trigger.ExitActions>
           </Trigger>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Background" Value="#303643"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="$($Theme.Focus)"/></Trigger>
+          
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
@@ -237,7 +238,7 @@ $styles = @"
           <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False"/>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="$($Theme.Focus)"/></Trigger>
+          
         </ControlTemplate.Triggers>
       </ControlTemplate>
     </Setter.Value></Setter>
@@ -245,7 +246,7 @@ $styles = @"
   <!-- Check boxes render as small switches (label left, switch right). -->
   <Style TargetType="CheckBox">
     <Setter Property="FontFamily" Value="{StaticResource UiFont}"/><Setter Property="FontSize" Value="13"/>
-    <Setter Property="Foreground" Value="$($Theme.Text)"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Foreground" Value="$($Theme.Text)"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource KbFocus}"/>
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="CheckBox">
         <Grid Background="Transparent">
@@ -262,7 +263,7 @@ $styles = @"
             <Setter TargetName="Track" Property="Background" Value="{StaticResource AccentGrad}"/><Setter TargetName="Track" Property="BorderBrush" Value="Transparent"/>
             <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="Knob" Property="Fill" Value="#FFFFFF"/>
           </Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="$($Theme.Focus)"/></Trigger>
+          
         </ControlTemplate.Triggers>
       </ControlTemplate>
     </Setter.Value></Setter>
@@ -734,7 +735,7 @@ $E.BtnPause.Add_Click({
 $script:ComboStyle = @"
   <Style TargetType="ComboBox">
     <Setter Property="Foreground" Value="$($Theme.Text)"/><Setter Property="FontSize" Value="13"/><Setter Property="Height" Value="32"/>
-    <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource KbFocus}"/>
     <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/><Setter Property="MaxDropDownHeight" Value="240"/>
     <Setter Property="Template"><Setter.Value>
       <ControlTemplate TargetType="ComboBox">
@@ -831,10 +832,13 @@ $(& $row 'GiveUp' 'Shutdown deadline' 'Still busy by then? It keeps running and 
     </CheckBox>
 
     <TextBlock x:Name="Error" FontSize="12.5" Foreground="$($Theme.Fail)" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-      <Button x:Name="Cancel" Style="{StaticResource Secondary}" Width="92" Content="_Cancel" IsCancel="True"/>
-      <Button x:Name="Save" Style="{StaticResource Primary}" Width="92" Margin="8,0,0,0" Content="_Save" IsDefault="True"/>
-    </StackPanel>
+    <Grid Margin="0,18,0,0">
+      <TextBlock x:Name="Version" Text="Version $([Security.SecurityElement]::Escape($TsVersion))" FontSize="11" Foreground="$($Theme.Text3)" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="Cancel" Style="{StaticResource Secondary}" Width="92" Content="_Cancel" IsCancel="True"/>
+        <Button x:Name="Save" Style="{StaticResource Primary}" Width="92" Margin="8,0,0,0" Content="_Save" IsDefault="True"/>
+      </StackPanel>
+    </Grid>
   </StackPanel>
 </Window>
 "@

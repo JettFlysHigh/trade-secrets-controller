@@ -27,3 +27,12 @@ jobs:
       - name: Tests (mocked; no Trade Secrets, brokerage or network)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1
+      - name: Package (build the release ZIP and check it is complete)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\package.ps1 -OutDir dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-zip
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

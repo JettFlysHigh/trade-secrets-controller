@@ -6,7 +6,8 @@
 # endpoint, the window buttons, launching, notifications, crash logs, boot time and the clock. TSC_TEST_MODE=1 also
 # makes the real side-effect functions throw, so a missed mock fails the test instead of touching a real app.
 # No Trade Secrets installation, brokerage connection or network access is used. Each test gets a fresh temp data folder.
-# The real install/uninstall test registers a scheduled task, so it only runs when $env:CI is 'true' (GitHub Actions).
+# The installer tests register real scheduled tasks, but only in a unique throwaway task folder (\TscTest-xxxxxxxx\) that
+# they delete afterwards, with copies of the scripts, data and shortcuts in the temp folder.
 param([string]$Filter, [switch]$SkipUi)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot
@@ -100,8 +101,9 @@ function Run-Child([string]$Code, [hashtable]$EnvVars = @{}) {
   $f = Join-Path $TestRoot ("child-" + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.ps1')
   Set-Content -LiteralPath $f -Value $Code -Encoding UTF8
   $saved = @{}; foreach ($k in $EnvVars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $EnvVars[$k]) }
+  $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # a child's error output is a result here, not a failure
   try { $out = & $PsExe -NoProfile -ExecutionPolicy Bypass -File $f 2>&1; $code = $LASTEXITCODE }
-  finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+  finally { $ErrorActionPreference = $eap; foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
   @{ Out = ($out | Out-String).Trim(); Code = $code }
 }
 
@@ -420,7 +422,7 @@ Test 'config: defaults are safe' {
   ShouldEq "$($c.launchAtET) $($c.closeAfterMinutes) $($c.maxStartAttemptsPerDay) $($c.maxLaunchesPerDay)" '09:10 10 3 3' 'times and limits'
   ShouldEq @(Test-TsConfig $c).Count 0 'valid'
 }
-Test 'config: 1.x renderLimitMB migrates' {
+Test 'config: the pre-1.0.0 renderLimitMB name migrates' {
   $c = ConvertTo-TsConfig ([pscustomobject]@{ renderLimitMB = 5000 })
   ShouldEq $c.memoryRestartLimitMB 5000 'migrated'; Should (-not ($c.psobject.Properties.Name -contains 'renderLimitMB')) 'old key dropped'
 }
@@ -566,24 +568,136 @@ Test 'install: task definition (5-minute grid, one instance, user rights)' {
   ShouldEq $d.Principal.LogonType 'Interactive' 'interactive'
   ShouldLike $d.Action.Arguments '*-File "C:\Example\controller\ts-scheduler.ps1"*' 'action'
 }
-Test 'install: -PlanOnly changes nothing' {
-  $dir = Join-Path $TestRoot 'plan'
-  $r = Run-Child "& '$Src\install.ps1' -PlanOnly | Out-String" @{ TSC_DATA_DIR = $dir }
-  ShouldEq $r.Code 0 'exit code'; ShouldLike $r.Out '*Trigger*' 'plan printed'; Should (-not (Test-Path (Join-Path $dir 'config.json'))) 'no settings written'
+# Installer tests run real install.ps1/uninstall.ps1 in child processes, but only ever against throwaway things: a copy of
+# the scripts in the temp folder, TSC_DATA_DIR there, shortcuts in a temp folder (TSC_SHORTCUT_DIR), and a unique task
+# folder (\TscTest-xxxxxxxx\, also the only folder the installer may look at: TSC_TASK_SCAN_PATH), removed afterwards.
+# The copies keep automatic scheduling off, so even if a throwaway task fires it does nothing.
+function New-TsCopy([string]$Dir) {
+  New-Item -ItemType Directory -Force $Dir | Out-Null
+  foreach ($n in @(Get-Content (Join-Path $Src 'MANIFEST.txt') | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })) { Copy-Item -LiteralPath (Join-Path $Src $n) $Dir }
+  $Dir
 }
-if ($env:CI -eq 'true') {
-  Test 'install (CI only): install, reinstall without duplicates, uninstall keeps data' {
-    $dir = Join-Path $TestRoot 'ci-install'
-    $env2 = @{ TSC_DATA_DIR = $dir; TSC_TEST_MODE = '0' }
-    $r = Run-Child "& '$Src\install.ps1' -ExePath '$FakeExe'" $env2; ShouldEq $r.Code 0 "install: $($r.Out)"
-    $r = Run-Child "& '$Src\install.ps1'" $env2; ShouldEq $r.Code 0 "reinstall: $($r.Out)"
-    $t = @(Get-ScheduledTask -TaskName 'Trade Secrets scheduler' -ErrorAction SilentlyContinue); ShouldEq $t.Count 1 'one task'
-    ShouldEq $t[0].Settings.MultipleInstances 'IgnoreNew' 'registered settings'
-    ShouldEq (Read-TsJson (Join-Path $dir 'config.json')).enabled $false 'fresh install starts disabled'
-    $r = Run-Child "& '$Src\uninstall.ps1'" $env2; ShouldEq $r.Code 0 "uninstall: $($r.Out)"
-    ShouldEq @(Get-ScheduledTask -TaskName 'Trade Secrets scheduler' -ErrorAction SilentlyContinue).Count 0 'task removed'
-    Should (Test-Path (Join-Path $dir 'config.json')) 'data kept'
+function New-TsSandbox {
+  $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
+  $box = @{ TaskPath = "\TscTest-$id\"; Dir = (Join-Path $TestRoot "inst-$id"); Lnk = (Join-Path $TestRoot "inst-$id\links") }
+  New-Item -ItemType Directory -Force $box.Lnk | Out-Null
+  $box.Env = { param($data) @{ TSC_DATA_DIR = $data; TSC_TASK_SCAN_PATH = $box.TaskPath; TSC_SHORTCUT_DIR = $box.Lnk; TSC_TEST_MODE = '1' } }.GetNewClosure()
+  $box
+}
+function Remove-TsSandbox($box) {
+  Get-ScheduledTask -TaskPath $box.TaskPath -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
+  try { $svc = New-Object -ComObject Schedule.Service; $svc.Connect(); $svc.GetFolder('\').DeleteFolder($box.TaskPath.Trim('\'), 0) } catch { }
+}
+function Get-SandboxTasks($box) { @(Get-ScheduledTask -TaskPath $box.TaskPath -ErrorAction SilentlyContinue) }
+function Get-TaskFolder($t) { Get-TsScriptFolder "`"$($t.Actions[0].Execute)`" $($t.Actions[0].Arguments)" 'ts-scheduler.ps1' }
+function Get-LinkFolders($box) { $sh = New-Object -ComObject WScript.Shell; @(Get-ChildItem $box.Lnk -Filter *.lnk | ForEach-Object { Get-TsScriptFolder $sh.CreateShortcut($_.FullName).Arguments 'TradeSecretsControl.ps1' }) }
+
+Test 'install: -PlanOnly changes nothing' {
+  $box = New-TsSandbox; $dir = Join-Path $box.Dir 'data'
+  $r = Run-Child "& '$Src\install.ps1' -PlanOnly | Out-String" (& $box.Env $dir)
+  ShouldEq $r.Code 0 'exit code'; ShouldLike $r.Out '*Plan for the copy*Nothing is changed*' 'plan printed'; ShouldLike $r.Out '*Trigger*' 'task definition printed'
+  Should (-not (Test-Path (Join-Path $dir 'config.json'))) 'no settings written'
+  ShouldEq @(Get-SandboxTasks $box).Count 0 'no task'; ShouldEq @(Get-ChildItem $box.Lnk).Count 0 'no shortcut'
+}
+Test 'install: an incomplete copy or a damaged VERSION is refused before anything is written' {
+  $box = New-TsSandbox
+  $a = New-TsCopy (Join-Path $box.Dir 'partial'); Remove-Item (Join-Path $a 'ts-scheduler.ps1')
+  $r = Run-Child "& '$a\install.ps1' -ExePath '$FakeExe'" (& $box.Env $a)
+  Should ($r.Code -ne 0) 'fails'; ShouldLike $r.Out '*incomplete (missing: ts-scheduler.ps1)*' 'names the missing file'
+  Should (-not (Test-Path (Join-Path $a 'config.json'))) 'no settings written'
+  $b = New-TsCopy (Join-Path $box.Dir 'badver'); Set-Content (Join-Path $b 'VERSION') 'one point oh'
+  $r = Run-Child "& '$b\install.ps1' -PlanOnly" (& $box.Env $b)
+  Should ($r.Code -ne 0) 'fails'; ShouldLike $r.Out '*VERSION file*damaged*' 'explains'
+  ShouldEq @(Get-SandboxTasks $box).Count 0 'no task'
+}
+Test 'install: install, repair, update from another folder (settings carried over), no duplicates, -Status, uninstall' {
+  $box = New-TsSandbox
+  try {
+    # Old copy A in portable mode (settings next to the scripts), like an install made before 1.0.0.
+    $a = New-TsCopy (Join-Path $box.Dir 'old'); $ea = & $box.Env $a
+    Write-TsJson (Join-Path $a 'config.json') ([pscustomobject]@{ enabled = $false; exePath = $FakeExe; taskPath = $box.TaskPath; launchAtET = '09:15' })
+    Write-TsJson (Join-Path $a 'state.json') ([pscustomobject]@{ day = '2026-12-07'; history = @(@{ at = '2026-12-07T09:10:41'; outcome = 'ok'; text = 'Started automatically.' }) })
+    Set-Content (Join-Path $a 'controller.log') 'old log line'
+    $r = Run-Child "& '$a\install.ps1'" $ea; ShouldEq $r.Code 0 "install: $($r.Out)"
+    $r = Run-Child "& '$a\install.ps1'" $ea; ShouldEq $r.Code 0 "repair: $($r.Out)"
+    $t = @(Get-SandboxTasks $box); ShouldEq $t.Count 1 'one task after repair'
+    ShouldEq $t[0].Settings.MultipleInstances 'IgnoreNew' 'one instance'; Should (Test-TsSameFolder (Get-TaskFolder $t[0]) $a) 'task runs A'
+    $l = @(Get-LinkFolders $box); ShouldEq $l.Count 1 'one shortcut'; Should (Test-TsSameFolder $l[0] $a) 'shortcut opens A'
+
+    # New copy B with its own (empty) data folder: plan first, then the update.
+    $b = New-TsCopy (Join-Path $box.Dir 'new'); $eb = & $box.Env $b
+    $r = Run-Child "& '$b\install.ps1' -PlanOnly | Out-String" $eb; ShouldEq $r.Code 0 "plan: $($r.Out)"
+    ShouldLike $r.Out "*copy settings, state and activity log from $a*" 'plan shows the carry-over'; ShouldLike $r.Out '*update task*' 'plan updates the task'
+    Should (-not (Test-Path (Join-Path $b 'config.json'))) 'plan wrote nothing'; Should (Test-TsSameFolder (Get-TaskFolder @(Get-SandboxTasks $box)[0]) $a) 'plan left the task'
+    $r = Run-Child "& '$b\install.ps1'" $eb; ShouldEq $r.Code 0 "update: $($r.Out)"
+    $cb = Read-TsJson (Join-Path $b 'config.json'); ShouldEq $cb.launchAtET '09:15' 'settings carried over'; ShouldEq $cb.taskPath $box.TaskPath 'task folder carried over'
+    ShouldEq @((Read-TsJson (Join-Path $b 'state.json')).history).Count 1 'state carried over'; ShouldEq (Get-Content (Join-Path $b 'controller.log')) 'old log line' 'log carried over'
+    Should (Test-Path (Join-Path $a 'config.json')) 'old copy unchanged'
+    $t = @(Get-SandboxTasks $box); ShouldEq $t.Count 1 'still one task'; Should (Test-TsSameFolder (Get-TaskFolder $t[0]) $b) 'task now runs B'
+    $l = @(Get-LinkFolders $box); ShouldEq $l.Count 1 'still one shortcut'; Should (Test-TsSameFolder $l[0] $b) 'shortcut now opens B'
+
+    $r = Run-Child "& '$b\install.ps1' -Status | Out-String" $eb; ShouldEq $r.Code 0 "status: $($r.Out)"
+    ShouldLike $r.Out "*This copy*$b (version $TsVersion)*" 'status: this copy and version'
+    ShouldLike $r.Out "*Scheduler task*$($box.TaskPath)Trade Secrets scheduler*runs the copy in $b (this copy), version $TsVersion*" 'status: task'
+    ShouldLike $r.Out "*Shortcut*$b (this copy)*" 'status: shortcut'
+
+    # A second scheduler task (another copy) is refused unless -ReplaceExisting.
+    $d = New-TsTaskDefinition $a
+    Register-ScheduledTask -TaskPath $box.TaskPath -TaskName 'Other scheduler' -Action $d.Action -Trigger $d.Trigger -Settings $d.Settings -Principal $d.Principal | Out-Null
+    $r = Run-Child "& '$b\install.ps1'" $eb; Should ($r.Code -ne 0) 'refused'; ShouldLike $r.Out '*Another Trade Secrets scheduler task exists*Other scheduler*' 'explains'
+    ShouldEq @(Get-SandboxTasks $box).Count 2 'nothing removed when refused'
+    $r = Run-Child "& '$b\install.ps1' -ReplaceExisting" $eb; ShouldEq $r.Code 0 "replace: $($r.Out)"
+    $t = @(Get-SandboxTasks $box); ShouldEq $t.Count 1 'one task after -ReplaceExisting'; ShouldEq $t[0].TaskName 'Trade Secrets scheduler' 'the configured one'
+
+    # Uninstall from the old copy leaves the task that runs B; uninstall from B removes it and keeps the data.
+    $r = Run-Child "& '$a\uninstall.ps1'" $ea; ShouldEq $r.Code 0 "uninstall A: $($r.Out)"; ShouldLike $r.Out '*task left in place*' 'A leaves B''s task'
+    ShouldEq @(Get-SandboxTasks $box).Count 1 'task kept'
+    $r = Run-Child "& '$b\uninstall.ps1'" $eb; ShouldEq $r.Code 0 "uninstall B: $($r.Out)"
+    ShouldEq @(Get-SandboxTasks $box).Count 0 'task removed'; ShouldEq @(Get-ChildItem $box.Lnk).Count 0 'shortcut removed'
+    Should (Test-Path (Join-Path $b 'config.json')) 'data kept'
+    $r = Run-Child "& '$b\uninstall.ps1' -RemoveData" $eb; ShouldEq $r.Code 0 "remove data: $($r.Out)"
+    Should (-not (Test-Path (Join-Path $b 'config.json')) -and -not (Test-Path (Join-Path $b 'state.json'))) 'data removed'
+    Should (Test-Path (Join-Path $b 'install.ps1')) 'scripts kept'
+  } finally { Remove-TsSandbox $box }
+}
+
+# ================= version and release package =================
+Test 'version: VERSION, ts-common and CHANGELOG agree' {
+  $v = ([IO.File]::ReadAllText((Join-Path $Src 'VERSION'))).Trim()
+  Should ($v -match '^\d+\.\d+\.\d+$') "semantic version (is '$v')"; ShouldEq $TsVersion $v 'ts-common reads VERSION'
+  $log = [IO.File]::ReadAllText((Join-Path $Root 'CHANGELOG.md'))
+  Should ($log -match '(?m)^## \[Unreleased\]') 'an Unreleased section'
+  ShouldEq ([regex]::Matches($log, '(?m)^## \[\d+\.\d+\.\d+\](?! - \d{4}-\d{2}-\d{2})').Count) 0 'every version section is dated'
+  $rel = @([regex]::Matches($log, '(?m)^## \[(\d+\.\d+\.\d+)\] - ') | ForEach-Object { [version]$_.Groups[1].Value })
+  if ($rel -contains [version]$v) { ShouldEq $rel[0] $v 'VERSION is the newest released section' }
+  else {
+    if ($rel) { Should ([version]$v -gt ($rel | Sort-Object -Descending | Select-Object -First 1)) 'VERSION is newer than every release' }
+    $un = [regex]::Match($log, '(?ms)^## \[Unreleased\][^\n]*\n(.*?)(?=^## )').Groups[1].Value
+    Should ($un -match '(?m)^- ') 'the unreleased version has CHANGELOG entries'
   }
+}
+Test 'release: prepare-release dates the Unreleased section and release-notes extracts it' {
+  $dir = Join-Path $TestRoot 'release'; New-Item -ItemType Directory -Force (Join-Path $dir 'src') | Out-Null
+  Copy-Item (Join-Path $Root 'CHANGELOG.md') $dir; Copy-Item (Join-Path $Src 'VERSION') (Join-Path $dir 'src')
+  $r = Run-Child "& '$Root\tools\prepare-release.ps1' -Version 9.8.7 -Date 2030-01-02 -Root '$dir'"; ShouldEq $r.Code 0 "prepare: $($r.Out)"
+  ShouldEq ([IO.File]::ReadAllText((Join-Path $dir 'src\VERSION'))).Trim() '9.8.7' 'VERSION bumped'
+  $log = [IO.File]::ReadAllText((Join-Path $dir 'CHANGELOG.md'))
+  ShouldLike $log '*## `[Unreleased`]*## `[9.8.7`] - 2030-01-02*' 'dated section under a new Unreleased'
+  $r = Run-Child "& '$Root\tools\release-notes.ps1' -Version 9.8.7 -Root '$dir'"; ShouldEq $r.Code 0 "notes: $($r.Out)"; ShouldLike $r.Out '*### Added*' 'notes'
+  $r = Run-Child "& '$Root\tools\release-notes.ps1' -Version 9.9.9 -Root '$dir'"; Should ($r.Code -ne 0) 'unknown version fails'
+}
+Test 'package: the ZIP holds exactly the runtime files and docs, and installs from where it is extracted' {
+  $out = Join-Path $TestRoot 'dist'
+  $p = & (Join-Path $Root 'tools\package.ps1') -OutDir $out -PassThru
+  $top = "TradeSecretsController-$TsVersion"
+  ShouldEq (Split-Path $p.Zip -Leaf) "$top.zip" 'name carries VERSION'
+  $want = @(Get-Content (Join-Path $Src 'MANIFEST.txt') | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') }) + 'README.md', 'LICENSE', 'CHANGELOG.md'
+  ShouldEq (@(Compare-Object ($want | ForEach-Object { "$top/$_" }) $p.Files).Count) 0 "exact contents ($($p.Files -join ', '))"
+  ShouldEq ([IO.File]::ReadAllText($p.Sums)) "$((Get-FileHash $p.Zip -Algorithm SHA256).Hash.ToLowerInvariant())  $top.zip`n" 'SHA256SUMS.txt'
+  $x = Join-Path $TestRoot 'extracted'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($p.Zip, $x)
+  $box = New-TsSandbox; $e = & $box.Env (Join-Path $x "$top\data")
+  $r = Run-Child "& '$x\$top\install.ps1' -PlanOnly | Out-String" $e; ShouldEq $r.Code 0 "plan from the ZIP: $($r.Out)"; ShouldLike $r.Out "*version $TsVersion*" 'plan'
+  $r = Run-Child "& '$x\$top\install.ps1' -Status | Out-String" $e; ShouldEq $r.Code 0 "status from the ZIP: $($r.Out)"; ShouldLike $r.Out '*Scheduler task     none found*' 'status'
 }
 
 # ================= UI render smoke test =================

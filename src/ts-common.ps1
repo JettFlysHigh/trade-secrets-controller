@@ -16,7 +16,8 @@
 #   - One operation lock (per data folder) serialises scheduler ticks and manual actions; config and state
 #     files are written atomically under a file lock.
 $ErrorActionPreference = 'Stop'
-$script:TsVersion = '2.0.0'
+# The one version source is the VERSION file next to these scripts (semantic versioning; see docs/RELEASING.md).
+$script:TsVersion = try { ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VERSION'))).Trim() } catch { 'unknown' }
 
 # ---------- data folder ----------
 # 1. TSC_DATA_DIR (tests, custom setups)  2. "portable" mode: a config.json next to these scripts
@@ -94,7 +95,7 @@ function ConvertTo-TsConfig($j) {
   $d = [ordered]@{}; foreach ($k in $TsConfigDefaults.Keys) { $d[$k] = $TsConfigDefaults[$k] }
   if ($j) {
     foreach ($p in $j.psobject.Properties) { $d[$p.Name] = $p.Value }
-    if ($null -ne $j.renderLimitMB -and $null -eq $j.memoryRestartLimitMB) { $d.memoryRestartLimitMB = $j.renderLimitMB }   # 1.x name
+    if ($null -ne $j.renderLimitMB -and $null -eq $j.memoryRestartLimitMB) { $d.memoryRestartLimitMB = $j.renderLimitMB }   # name used by the private scripts before 1.0.0
     $d.Remove('renderLimitMB')
   }
   $d.extraHolidays = @($d.extraHolidays | Where-Object { $_ }); $d.extraEarlyCloses = @($d.extraEarlyCloses | Where-Object { $_ })
@@ -857,4 +858,51 @@ function Get-TsTaskInfo($c) {
   $i = Get-ScheduledTaskInfo -InputObject $t
   [pscustomobject]@{ Installed = $true; State = "$($t.State)"; LastRun = $i.LastRunTime; LastResult = $i.LastTaskResult; NextRun = $i.NextRunTime
     Trigger = "$($t.Triggers[0].StartBoundary) every $($t.Triggers[0].Repetition.Interval)" }
+}
+
+# ---------- installations (install.ps1 -Status/-PlanOnly, uninstall.ps1) ----------
+# Read-only discovery of controller copies on this PC: scheduled tasks and shortcuts that run one of its scripts.
+# TSC_TASK_SCAN_PATH limits the task search to one task folder and TSC_SHORTCUT_DIR replaces the Start menu and desktop
+# folders; the tests use both so they never see or change a real installation.
+function Get-TsScriptFolder([string]$CommandLine, [string]$Script) {
+  # The folder of $Script in a command line, quoted or not; $null if it isn't there.
+  $e = [regex]::Escape($Script)
+  $m = [regex]::Match($CommandLine, "`"([^`"]+?)\\$e`"|([^\s`"]+?)\\$e(?:\s|$)", 'IgnoreCase')
+  if (-not $m.Success) { return $null }
+  if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+}
+function Get-TsFolderVersion([string]$Dir) {
+  $f = Join-Path $Dir 'VERSION'
+  if (Test-Path -LiteralPath $f) { ([IO.File]::ReadAllText($f)).Trim() } else { 'unknown (a copy from before 1.0.0, without a VERSION file)' }
+}
+function Find-TsSchedulerTasks {
+  # Every scheduled task whose action runs ts-scheduler.ps1 or TradeSecretsControl.ps1, whatever its folder or launcher.
+  $p = @{}; if ($env:TSC_TASK_SCAN_PATH) { $p.TaskPath = $env:TSC_TASK_SCAN_PATH }
+  foreach ($t in @(Get-ScheduledTask @p -ErrorAction SilentlyContinue)) {
+    foreach ($a in @($t.Actions)) {
+      $line = "`"$($a.Execute)`" $($a.Arguments)"
+      $dir = Get-TsScriptFolder $line 'ts-scheduler.ps1'; if (-not $dir) { $dir = Get-TsScriptFolder $line 'TradeSecretsControl.ps1' }
+      if ($dir) { [pscustomobject]@{ TaskPath = $t.TaskPath; TaskName = $t.TaskName; Folder = $dir; State = "$($t.State)"; Execute = $a.Execute }; break }
+    }
+  }
+}
+function Get-TsShortcutDirs {
+  if ($env:TSC_SHORTCUT_DIR) { return @($env:TSC_SHORTCUT_DIR) }
+  @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) | Where-Object { $_ }
+}
+function Find-TsShortcuts {
+  # Shortcuts in the Start menu (All apps) and desktop folders that open TradeSecretsControl.ps1, whatever their name.
+  $sh = New-Object -ComObject WScript.Shell
+  foreach ($d in Get-TsShortcutDirs) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $d -Filter *.lnk -File -ErrorAction SilentlyContinue)) {
+      $w = $sh.CreateShortcut($f.FullName)
+      $dir = Get-TsScriptFolder "`"$($w.TargetPath)`" $($w.Arguments)" 'TradeSecretsControl.ps1'
+      if ($dir) { [pscustomobject]@{ Path = $f.FullName; Dir = $d; Folder = $dir } }
+    }
+  }
+}
+function Test-TsSameFolder([string]$A, [string]$B) {
+  if (-not $A -or -not $B) { return $false }
+  try { $A = [IO.Path]::GetFullPath($A); $B = [IO.Path]::GetFullPath($B) } catch { }
+  $A.TrimEnd('\') -ieq $B.TrimEnd('\')
 }
