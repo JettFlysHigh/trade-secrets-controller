@@ -9,6 +9,8 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
 The first versioned release. The development steps that led to it are listed under
 [Development history before 1.0.0](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/CHANGELOG.md#development-history-before-100-from-commit-history-unversioned).
 
@@ -77,4 +79,5 @@ is replaced by `src/VERSION`.
 | 2026-12-10 | `d282988` | Control window: refinement pass |
 | 2026-12-10 | `3b21227` | Own taskbar button and icon instead of PowerShell's |
 
-[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/commits/main
+[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.0

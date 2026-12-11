@@ -2,8 +2,9 @@
 # CHANGELOG.md into "## [<version>] - <date>" (with a new empty Unreleased section above it). Review, commit, merge to
 # main, then tag v<version> on main (docs/RELEASING.md). Changes only those two files.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\prepare-release.ps1 -Version 1.0.0 [-Date 2026-12-31]
-param([Parameter(Mandatory)][string]$Version, [string]$Date = (Get-Date).ToString('yyyy-MM-dd'), [string]$Root = (Split-Path $PSScriptRoot))
+param([Parameter(Mandatory)][string]$Version, [string]$Date = (Get-Date).ToString('yyyy-MM-dd'), [string]$Root)
 $ErrorActionPreference = 'Stop'
+if (-not $Root) { $Root = Split-Path $PSScriptRoot -Parent }   # computed here: $PSScriptRoot is empty in param defaults on Windows PowerShell 5.1
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be x.y.z (is '$Version')" }
 if ($Date -notmatch '^\d{4}-\d{2}-\d{2}$') { throw "Date must be yyyy-MM-dd (is '$Date')" }
 $log = Join-Path $Root 'CHANGELOG.md'
