@@ -27,7 +27,8 @@ const WIN_PATH = /\b[A-Za-z]:(?:\\{1,2}|\/)Users(?:\\{1,2}|\/)([A-Za-z0-9._-]+)/
 const NIX_PATH = /(?:^|[\s"'`(=:,[])\/(?:Users|home)\/([A-Za-z][A-Za-z0-9._-]*)/g;
 const GENERIC_USERS = new Set(['public', 'default', 'default user', 'all users', 'runneradmin', 'runner', 'username', 'yourname',
   'you', 'user', 'me', 'name', 'ubuntu', 'node', 'ec2-user', 'vscode', 'app', 'coder', 'pi', 'root', 'admin', 'shared',
-  'example', 'someone', 'jdoe', 'john', 'jane', 'foo', 'test', 'tester', 'dev', 'developer', 'linuxbrew']);
+  'example', 'someone', 'some', 'jdoe', 'john', 'jane', 'foo', 'test', 'tester', 'dev', 'developer', 'linuxbrew',
+  'alice', 'bob', 'carol', 'dave', 'eve', 'mallory', 'first', 'firstname', 'last', 'max', 'jdoe', 'demo', 'guest', 'owner']);
 const ACCOUNT = /\b(?:account|acct|brokerage|routing)\s*(?:no\.?|number|num|#|id)?\s*[:=#]?\s*["']?(\d[\d -]{4,}\d)\b/gi;
 const CARD = /\b\d{4}([ -])\d{4}\1\d{4}\1\d{1,7}\b/g;
 const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b/g;
@@ -70,7 +71,7 @@ export function scanText(rel, text, cfg, out) {
     for (const re of [WIN_PATH, NIX_PATH]) {
       for (const m of line.matchAll(re)) {
         const u = m[1].replace(/[.]+$/, '');
-        if (!users.has(u.toLowerCase()) && !/^(<|%|\$|\{)/.test(u)) out.push({rule: 'personal-path', at, msg: `home folder of user "${mask(u)}"`});
+        if (u.length > 2 && !users.has(u.toLowerCase()) && !/^(<|%|\$|\{)/.test(u)) out.push({rule: 'personal-path', at, msg: `home folder of user "${mask(u)}"`});
       }
     }
     for (const m of line.matchAll(EMAIL)) {
