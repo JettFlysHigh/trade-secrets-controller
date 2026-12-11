@@ -255,9 +255,15 @@ function Get-TsSchedule([datetime]$dayET, $c) {
 
 # ---------- side-effect and system primitives (each one is mocked in tests) ----------
 function Start-TsSleep([int]$Seconds) { Start-Sleep -Seconds $Seconds }
+function Get-TsBotProcessNames {
+  $names = @('Trade Secrets', 'trade-secrets-windows-x64')
+  try { $e = (Get-TsConfig).exePath; if ($e) { $names += [IO.Path]::GetFileNameWithoutExtension($e) } } catch { }
+  @($names | Sort-Object -Unique)
+}
 function Get-TsBotProcesses {
-  # All 'Trade Secrets' processes: @{ Id; Path; HasWindow; Handle; StartTime (local) }.
-  @(Get-Process -Name 'Trade Secrets' -ErrorAction SilentlyContinue | ForEach-Object {
+  # All bot processes: @{ Id; Path; HasWindow; Handle; StartTime (local) }. Matches the official download name
+  # (trade-secrets-windows-x64.exe), the common rename "Trade Secrets.exe", and whatever file exePath points to.
+  @(Get-Process -Name (Get-TsBotProcessNames) -ErrorAction SilentlyContinue | ForEach-Object {
     $st = try { $_.StartTime } catch { $null }
     [pscustomobject]@{ Id = $_.Id; Path = $_.Path; HasWindow = ($_.MainWindowHandle -ne [IntPtr]::Zero); Handle = $_.MainWindowHandle; StartTime = $st } })
 }

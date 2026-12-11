@@ -105,6 +105,15 @@ function Run-Child([string]$Code, [hashtable]$EnvVars = @{}) {
   @{ Out = ($out | Out-String).Trim(); Code = $code }
 }
 
+# ================= bot process names =================
+Test 'bot: official download name, the common rename and the configured file name are all recognized' {
+  New-Env @{ exePath = 'X:\Bots\My Renamed Bot.exe' }
+  $n = Get-TsBotProcessNames
+  Should ($n -contains 'trade-secrets-windows-x64') 'official name'
+  Should ($n -contains 'Trade Secrets') 'common rename'
+  Should ($n -contains 'My Renamed Bot') 'configured file name'
+}
+
 # ================= status validation =================
 Test 'status: endpoint unavailable is invalid' {
   Set-Bot; $M.Status = $null
