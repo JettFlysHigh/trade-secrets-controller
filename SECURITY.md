@@ -23,4 +23,6 @@ Only the latest release gets fixes. Update by installing the newest release (see
   the bot's own process tree), and standard Windows process information. It makes no other network connections and
   sends no telemetry.
 - It never reads, stores or logs the bot's log messages, which can contain account details.
+- It's external UI automation: it can't make "stop only when idle" atomic. See
+  [Known issues and limitations](README.md#known-issues-and-limitations) for the remaining gap.
 - Problems in the Trade Secrets app itself belong to its makers, not to this project.

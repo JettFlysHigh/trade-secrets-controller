@@ -9,6 +9,9 @@ param([switch]$RemoveData)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\ts-common.ps1"
 $c = try { Get-TsConfig } catch { ConvertTo-TsConfig $null }
+if (-not (Test-TsTaskLocation $c.taskPath $c.taskName)) {   # an edited config.json must never point the uninstaller at another task
+  "settings name an unexpected task location ($($c.taskPath)$($c.taskName)); using the default"; $c = ConvertTo-TsConfig $null
+}
 $name = "$($c.taskPath)$($c.taskName)"
 
 # The task, unless it belongs to another copy that still exists.
@@ -20,6 +23,7 @@ if ($t) {
   if ($dir -and -not (Test-TsSameFolder $dir $PSScriptRoot) -and (Test-Path -LiteralPath (Join-Path $dir 'ts-scheduler.ps1'))) { $keptFor = $dir }
 }
 if ($keptFor) { "task left in place: $name runs the copy in $keptFor (run Uninstall.cmd there to remove it)" }
+elseif ($t -and -not $dir) { "task left in place: $name doesn't run ts-scheduler.ps1, so it isn't this controller's task" }
 elseif ($t) {
   Unregister-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -Confirm:$false
   try {   # remove the task folder if it is now empty (ignored when other tasks live there)
@@ -44,7 +48,7 @@ $log = Get-TsLogFile
 foreach ($f in @('config.json', 'state.json', 'controller.log', 'last-error.txt', 'last-action.txt' | ForEach-Object { Join-Path $TsRoot $_ }) + @($log)) {
   if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force; "removed $f" }
 }
-Get-ChildItem -LiteralPath $TsRoot -Filter '*.tmp' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+Get-ChildItem -LiteralPath $TsRoot -Filter '*.json.*.tmp' -File -ErrorAction SilentlyContinue | Remove-Item -Force
 if (-not (Test-TsSameFolder $TsRoot $PSScriptRoot) -and -not (Get-ChildItem -LiteralPath $TsRoot -Force -ErrorAction SilentlyContinue)) {
   Remove-Item -LiteralPath $TsRoot -Force; "removed the empty data folder $TsRoot"
 }

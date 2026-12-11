@@ -16,7 +16,7 @@ on Windows PowerShell, which is built into Windows: nothing else to install, no 
 [Requirements](#requirements) · [Using it](#using-it) · [Configuration](#configuration) ·
 [Update, repair, rollback and uninstall](#update-repair-rollback-and-uninstall) ·
 [Known issues and limitations](#known-issues-and-limitations) · [Troubleshooting](#troubleshooting) ·
-[Security](#security) · [Documentation](#documentation) · [For developers](#for-developers)
+[What it accesses](#what-it-accesses) · [Security](#security) · [Documentation](#documentation) · [For developers](#for-developers)
 
 ## Download and install
 
@@ -182,9 +182,15 @@ folder, it stops and explains. Uninstall that copy first, or run `.\Setup.cmd -R
 - **Depends on the app's buttons and status.** It drives the app's window through Windows UI Automation. If a future
   Trade Secrets update renames the Start or Stop buttons or changes the status endpoint, the controller stops acting
   rather than guess: you'll see "Status unavailable" or a failed start in Activity.
-- **A small idle window.** "Idle" means the bot reports it's waiting for alerts. Before stopping, the controller checks
-  this twice, 2 seconds apart. An alert arriving between that check and the Stop press (normally 1–2 seconds, up to
-  about 15 if the window was minimized) can't be detected from outside the app.
+- **No guarantee that a stop never meets a new alert.** "Idle" means the bot reports it's waiting for alerts. Before an
+  automatic or normal Stop, the controller needs that in a first reading and again at least 2 seconds later, in a final
+  check made after the window is restored and the Stop button is found, immediately before it presses Stop. An alert
+  that arrives in the moment between that last reading and the press (one local status request plus the button press;
+  expected well under a second, not measured against the real app) can't be detected from outside the app. Only Trade
+  Secrets itself could make "stop when idle" atomic. A confirmed **Stop anyway** skips the idle checks by design.
+- **External UI automation, not an integration.** The controller can only see what the app shows and reports. It can't
+  tell whether a brokerage order is in flight beyond the bot's own `current_action`, and it can't prevent the app from
+  misbehaving. Treat it as a convenience scheduler, not as a trading safety system.
 - **Time zones.** The 5-minute checks land exactly on 09:10 and 16:10 ET in time zones whose offset from Eastern Time
   is a whole number of 5-minute steps (all US zones).
 - **Live verification so far:** a full live trading day went cleanly on Dec 7, 2026: it opened the app and started the
@@ -209,6 +215,22 @@ folder, it stops and explains. Uninstall that copy first, or run `.\Setup.cmd -R
 | "Settings can't be used: ..." | `config.json` has an invalid value and the message names it. Fix it in the data folder (see Details), or delete `config.json` and run Setup again for the defaults. |
 | Windows warns about each script / "Windows protected your PC" | Unblock the ZIP before extracting (see [Download and install](#download-and-install)). |
 | Something else | **Activity** and **Details** in the control window, and the activity log (`controller.log` in the data folder). Please leave account details out of any issue you open. |
+
+## What it accesses
+
+| | |
+|---|---|
+| **Runs as** | Your Windows user, with normal rights. No administrator rights, no service, no driver. |
+| **Trade Secrets** | Presses the app's own **Start**, **Stop** and **Close window** buttons (Windows UI Automation), and launches the app from the path you set. Never changes its files, settings, strategies or accounts. |
+| **Bot status** | Reads `http://127.0.0.1:5671/api/status` on your own PC: only the `started` and `current_action` fields, and only when the listener belongs to the bot's own process tree. The bot's log messages (which can contain account details) are never read, stored or logged. |
+| **Processes** | Reads the Windows process list to find the bot and its WebView2 memory use. |
+| **Scheduled task** | One task in your own Task Scheduler folder (`\TradeSecretsController\`), every 5 minutes while you're signed in. |
+| **Files** | Its settings, state and activity log in `%LOCALAPPDATA%\TradeSecretsController` (or next to the scripts in portable mode), plus Start menu and desktop shortcuts. |
+| **Network** | None beyond the local status request above. No downloads, no updates fetched, no analytics, **no telemetry**. |
+| **Notifications** | Windows toast notifications on your PC only. |
+
+Everything is plain, readable PowerShell; the release ZIP is built from this repository by GitHub Actions and published
+with a `SHA256SUMS.txt`.
 
 ## Security
 
