@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const REPO_CHECK_VERSION = '1.0.0';
+export const REPO_CHECK_VERSION = '1.1.0';
 
 const PERSONAL_DOMAINS = /@(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|gmx|proton|protonmail|pm|zoho|yandex|mail)\.[a-z.]{2,6}\b/i;
 const EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
@@ -160,13 +160,19 @@ export function run(argv, cwd = process.cwd()) {
     if (range) checkCommits(root, range, cfg, out);
     if (cfg.public && cfg.license !== 'not-intended' && !files.some((f) => /^(LICEN[CS]E|COPYING)(\.(md|txt))?$/i.test(f))) out.push({rule: 'license', at: '.', msg: 'public repository without a LICENSE file (add one, or set "license": "not-intended")'});
   }
+  // Personal e-mail addresses in the CONTENT of a private repository (contact pages, configs) are warnings; they fail
+  // only where they would be published: public repositories and release packages. Commit e-mails fail everywhere.
+  const soft = !pkg && !cfg.public;
+  const warnings = soft ? out.filter((f) => f.rule === 'personal-email') : [];
+  const errors = out.filter((f) => !warnings.includes(f));
   const gha = !!process.env.GITHUB_ACTIONS;
-  for (const f of out) {
+  for (const f of warnings) console.log(gha ? `::warning::[${f.rule}] ${f.at} ${f.msg} (private repository: allowed; fails if it is made public)` : `warning [${f.rule}] ${f.at}  ${f.msg}`);
+  for (const f of errors) {
     const [file, line] = f.at.split(':');
     console.log(gha ? `::error${/\//.test(file) || /\./.test(file) ? ` file=${file}${line ? `,line=${line}` : ''}` : ''}::[${f.rule}] ${f.msg}` : `[${f.rule}] ${f.at}  ${f.msg}`);
   }
-  console.log(out.length ? `repo-check ${REPO_CHECK_VERSION}: ${out.length} finding(s). Fix them, list a reviewed exception in .repo-check.json, or mark the line "repo-check: allow".` : `repo-check ${REPO_CHECK_VERSION}: clean`);
-  return out.length ? 1 : 0;
+  console.log(errors.length ? `repo-check ${REPO_CHECK_VERSION}: ${errors.length} finding(s). Fix them, list a reviewed exception in .repo-check.json, or mark the line "repo-check: allow".` : `repo-check ${REPO_CHECK_VERSION}: clean${warnings.length ? ` (${warnings.length} warning(s))` : ''}`);
+  return errors.length ? 1 : 0;
 }
 
 if (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/').replace(/^(?=[A-Za-z]:)/, '/')}` || process.argv[1]?.endsWith('repo-check.mjs')) {
