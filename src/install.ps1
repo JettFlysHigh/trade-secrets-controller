@@ -71,6 +71,16 @@ if ($ExePath) { if (-not (Test-Path -LiteralPath $ExePath)) { throw "Not found: 
 
 $def = New-TsTaskDefinition $PSScriptRoot
 $target = @($tasks | Where-Object { $_.TaskPath -eq $c.taskPath -and $_.TaskName -eq $c.taskName })
+# Never overwrite a task at that location that isn't one of ours (settings can name any folder and name).
+if (-not $target -and (Get-ScheduledTask -TaskPath $c.taskPath -TaskName $c.taskName -ErrorAction SilentlyContinue)) {
+  throw "A scheduled task $($c.taskPath)$($c.taskName) already exists and doesn't run this controller. Choose another taskPath/taskName in $TsConfigFile, or remove that task yourself."
+}
+# The task runs the scripts in this folder every 5 minutes as you: warn if other accounts could change them.
+$weak = @(try { (Get-Acl -LiteralPath $PSScriptRoot).Access | Where-Object {
+    $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]'Write, Modify, FullControl, CreateFiles, AppendData') -and
+    "$($_.IdentityReference)" -notmatch '\\(SYSTEM|Administrators|TrustedInstaller|CREATOR OWNER)$' -and "$($_.IdentityReference)" -ne [Security.Principal.WindowsIdentity]::GetCurrent().Name } |
+    ForEach-Object { "$($_.IdentityReference)" } | Sort-Object -Unique } catch { })
+if ($weak) { "WARNING: other accounts can change the scripts in $PSScriptRoot ($($weak -join ', ')). Prefer a folder only you can write to, such as $env:LOCALAPPDATA\Programs\TradeSecretsController-$version." }
 $others = @($tasks | Where-Object { -not ($_.TaskPath -eq $c.taskPath -and $_.TaskName -eq $c.taskName) })
 $othersText = ($others | ForEach-Object { "$($_.TaskPath)$($_.TaskName) (runs $($_.Folder))" }) -join '; '
 

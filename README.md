@@ -29,8 +29,10 @@ on Windows PowerShell, which is built into Windows: nothing else to install, no 
    (under **Assets**). Tip: right-click the ZIP > **Properties** > tick **Unblock** > **OK** before extracting, so
    Windows doesn't warn about each script. Optional check: in Windows PowerShell,
    `Get-FileHash .\TradeSecretsController-<version>.zip` must match the line in the release's `SHA256SUMS.txt`.
-3. Extract it to a folder where it can stay, for example `C:\Tools\TradeSecretsController-<version>` (not Downloads if
-   you clean that folder: the scheduled task runs the scripts from there).
+3. Extract it to a folder where it can stay and only you can change, for example
+   `%LOCALAPPDATA%\Programs\TradeSecretsController-<version>` (not Downloads if you clean that folder: the scheduled
+   task runs the scripts from there). Avoid a new folder directly under `C:\`: other accounts on the PC can write there,
+   and Setup warns if they can.
 4. In that folder, double-click **`Setup.cmd`**. It:
    - checks that the folder is complete;
    - finds the bot (it looks on your Desktop, in Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs` for
@@ -152,7 +154,7 @@ Invalid settings are refused with a message naming the setting; until they're fi
 Your settings and activity log are kept in every case below unless you explicitly remove them.
 
 - **Update:** download the new release ZIP, extract it to a new folder (for example
-  `C:\Tools\TradeSecretsController-1.1.0`) and double-click `Setup.cmd` there. The scheduled task and the shortcuts
+  `%LOCALAPPDATA%\Programs\TradeSecretsController-1.1.0`) and double-click `Setup.cmd` there. The scheduled task and the shortcuts
   move to the new folder (updated in place, never duplicated). Settings in `%LOCALAPPDATA%\TradeSecretsController` are
   used as they are; settings kept next to the old copy's scripts (portable mode) are copied to the new data folder,
   and the old folder isn't changed. Keep the old folder until you're happy with the new version, then delete it.
@@ -221,9 +223,9 @@ folder, it stops and explains. Uninstall that copy first, or run `.\Setup.cmd -R
 | | |
 |---|---|
 | **Runs as** | Your Windows user, with normal rights. No administrator rights, no service, no driver. |
-| **Trade Secrets** | Presses the app's own **Start**, **Stop** and **Close window** buttons (Windows UI Automation), and launches the app from the path you set. Never changes its files, settings, strategies or accounts. |
-| **Bot status** | Reads `http://127.0.0.1:5671/api/status` on your own PC: only the `started` and `current_action` fields, and only when the listener belongs to the bot's own process tree. The bot's log messages (which can contain account details) are never read, stored or logged. |
-| **Processes** | Reads the Windows process list to find the bot and its WebView2 memory use. |
+| **Trade Secrets** | Presses the app's own **Start**, **Stop** and **Close window** buttons (Windows UI Automation; if there's no Close window button, the standard window Close), and launches the app from the path you set. Never changes its files, settings, strategies or accounts. Setup looks for the app's `.exe` on your Desktop and in Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs`. |
+| **Bot status** | Requests `http://127.0.0.1:5671/api/status` on your own PC and uses only the `started` and `current_action` fields, and only when the port's listener belongs to the bot's own process tree (read from Windows' TCP listener table). The response also contains the bot's log messages, which can contain account details: they're received but never used, stored or logged. `current_action` (for example "Waiting for Monitor Alerts") does appear in the activity log. |
+| **Processes and system** | The Windows process list (ids, parents and names), command lines of WebView2 processes only (to find the bot's page renderer and its memory use), the PC's boot time, and the file times in Trade Secrets' own crash-log folder (`%APPDATA%\Trade Secrets\logs\crash_logs`, to notice a crash); never their contents. |
 | **Scheduled task** | One task in your own Task Scheduler folder (`\TradeSecretsController\`), every 5 minutes while you're signed in. |
 | **Files** | Its settings, state and activity log in `%LOCALAPPDATA%\TradeSecretsController` (or next to the scripts in portable mode), plus Start menu and desktop shortcuts. |
 | **Network** | None beyond the local status request above. No downloads, no updates fetched, no analytics, **no telemetry**. |

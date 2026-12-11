@@ -15,14 +15,23 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 - Shorter gap between the last idle check and pressing Stop. The final check now runs after a minimized window has been
   restored and the Stop button found, immediately before the press, instead of before the restore (which could take up
   to about 15 seconds). If the bot stopped on its own in the meantime, Stop isn't pressed at all.
-- The uninstaller no longer removes a scheduled task that doesn't run this controller, even if `config.json` names it.
+- The uninstaller no longer removes a scheduled task that doesn't run this controller, even if `config.json` names it,
+  and Setup refuses to overwrite one.
+- A Stop that never happened (button not found) is no longer recorded as pressed.
 
 ### Security
 - `config.json` is validated more strictly: the task folder must be a single folder of its own (never `\` or a Windows
   folder such as `\Microsoft\...`) with a plain task name, and a custom `logFile` must be a full local path ending in
   `.log` (otherwise the default log is used).
 - The uninstaller deletes only the controller's own temporary files (`*.json.*.tmp`), not every `*.tmp` in the data
-  folder.
+  folder, and removes a custom activity log only when it is inside the data folder.
+- Command lines are read only for WebView2 processes (to find the bot's renderer), no longer for every process.
+- Setup warns when other accounts can change the scripts in the install folder; the README now suggests
+  `%LOCALAPPDATA%\Programs` instead of a folder under `C:\`.
+
+### Changed
+- README: a "What it accesses" section (everything the controller reads, presses and writes) and a clearer statement of
+  the limits of external UI automation.
 
 ### Added
 - CI: gitleaks secret scan of the full history, PSScriptAnalyzer (`tools/lint.ps1`), a supply-chain test (no

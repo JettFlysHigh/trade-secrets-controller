@@ -199,6 +199,10 @@ Test 'stop: a bot that stopped on its own before the press is closed without pre
   Set-Bot; $M.BeforeGuard = { $M.Status.started = $false; $M.Status.current_action = 'Stopped' }
   $r = Stop-TsBot -Close; ShouldEq $r.Code 'closed' 'code'; ShouldEq (Count 'press Stop') 0 'no Stop press'; Should (-not $r.Pressed) 'not pressed'
 }
+Test 'stop: a Stop button that is not found is not recorded as pressed' {
+  Set-Bot; $M.Buttons['Stop'] = $false
+  $r = Stop-TsBot -Close; ShouldEq $r.Code 'no-stop-button' 'code'; Should (-not $r.Pressed) 'not pressed'
+}
 Test 'stop: -Force has no final idle check' {
   Set-Bot -Action 'Placing order'
   $r = Stop-TsBot -Force; Should $r.Ok 'ok'; ShouldEq (Count 'guard*') 0 'no guard'
@@ -725,6 +729,9 @@ Test 'uninstall: never removes a task that does not run this controller' {
     ShouldLike $r.Out "*doesn't run ts-scheduler.ps1*" 'explains'; ShouldEq @(Get-SandboxTasks $box).Count 1 'foreign task kept'
     Set-Content (Join-Path $a 'config.json') (@{ taskPath = '\Microsoft\Windows\Defrag\'; taskName = 'ScheduledDefrag' } | ConvertTo-Json) -Encoding UTF8
     $r = Run-Child "& '$a\uninstall.ps1'" $ea; ShouldLike $r.Out '*unexpected task location*' 'refuses a Windows task location'
+    Set-Content (Join-Path $a 'config.json') (@{ taskPath = $box.TaskPath; taskName = 'Other app task'; exePath = $FakeExe } | ConvertTo-Json) -Encoding UTF8
+    $r = Run-Child "& '$a\install.ps1' -NoShortcut" $ea; Should ($r.Code -ne 0) "install refuses: $($r.Out)"; ShouldLike $r.Out "*already exists and doesn't run this controller*" 'explains'
+    $t = @(Get-SandboxTasks $box); ShouldEq $t.Count 1 'still one task'; ShouldLike $t[0].Actions[0].Execute '*cmd.exe' 'foreign task unchanged'
   } finally { Remove-TsSandbox $box }
 }
 

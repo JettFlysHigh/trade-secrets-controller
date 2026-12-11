@@ -45,8 +45,12 @@ if ($keptFor -and -not (Test-TsSameFolder $TsRoot $PSScriptRoot)) {
 }
 # Only the controller's own files; the folder itself goes only if nothing else is left in it (and never the scripts).
 $log = Get-TsLogFile
-foreach ($f in @('config.json', 'state.json', 'controller.log', 'last-error.txt', 'last-action.txt' | ForEach-Object { Join-Path $TsRoot $_ }) + @($log)) {
+foreach ($f in @('config.json', 'state.json', 'controller.log', 'controller.log.old', 'last-error.txt', 'last-action.txt' | ForEach-Object { Join-Path $TsRoot $_ })) {
   if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force; "removed $f" }
+}
+# A custom log (settings: logFile) is removed only when it is inside the data folder; elsewhere it is left for you.
+if ($log -and (Test-Path -LiteralPath $log)) {
+  if ((Test-TsSameFolder (Split-Path $log) $TsRoot)) { Remove-Item -LiteralPath $log -Force; "removed $log" } else { "custom activity log kept: $log" }
 }
 Get-ChildItem -LiteralPath $TsRoot -Filter '*.json.*.tmp' -File -ErrorAction SilentlyContinue | Remove-Item -Force
 if (-not (Test-TsSameFolder $TsRoot $PSScriptRoot) -and -not (Get-ChildItem -LiteralPath $TsRoot -Force -ErrorAction SilentlyContinue)) {
