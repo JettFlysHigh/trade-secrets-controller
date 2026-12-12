@@ -4,132 +4,267 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/JettFlysHigh/trade-secrets-controller/actions/workflows/ci.yml/badge.svg)](https://github.com/JettFlysHigh/trade-secrets-controller/actions/workflows/ci.yml)
 
-Automatic market-hours scheduling for the Trade Secrets trading bot on Windows. A small scheduled task starts the bot
-before the open on NYSE trading days, shuts it down once it's idle after the close, and steps aside when you take
-manual control. A compact control window shows what is happening and lets you start, stop, pause and configure it. It runs
-on Windows PowerShell, which is built into Windows: nothing else to install, no administrator rights, no telemetry.
+A Windows add-on that starts the Trade Secrets trading bot before the market opens on trading days and shuts it down
+after the close. A small control window shows what it's doing and lets you start, stop or pause it.
 
-> **Unofficial.** This project isn't affiliated with or endorsed by the makers of Trade Secrets. It contains no Trade
-> Secrets code. It only presses the app's own buttons and reads its local status.
+<p align="center"><img src="screenshots/running@150.png" width="384" alt="The Trade Secrets Control window while the bot is running"></p>
 
-**Contents:** [Download and install](#download-and-install) · [Screenshots](#screenshots) · [Features](#features) ·
-[Requirements](#requirements) · [Usage](#usage) · [Configuration](#configuration) ·
-[Update, repair, rollback and uninstall](#update-repair-rollback-and-uninstall) ·
+> **Unofficial.** This controller is a separate, free add-on made by a Trade Secrets user. It isn't made, endorsed or
+> supported by the makers of Trade Secrets and contains none of their code. You still need the official **Trade
+> Secrets** app; the controller only opens and closes it, presses its Start and Stop buttons, and reads its local
+> status.
+
+**[Download the latest version](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest)** (under **Assets**, choose `TradeSecretsController-<version>.zip`), then
+follow [Install](#install).
+
+**Contents:** [What it does](#what-it-does) · [Install](#install) · [Everyday use](#everyday-use) ·
+[Update, repair, roll back, uninstall](#update-repair-roll-back-or-uninstall) · [Is it safe?](#is-it-safe) ·
 [Known issues and limitations](#known-issues-and-limitations) · [Troubleshooting](#troubleshooting) ·
-[What it accesses](#what-it-accesses) · [Security](#security) · [Documentation](#documentation) · [For developers](#for-developers)
+[Advanced](#advanced) · [Documentation](#documentation) · [For developers](#for-developers)
 
-## Download and install
+## What it does
 
-1. Get the bot itself from its official releases page,
+- Starts the bot at 09:10 Eastern Time on trading days and confirms it started, with up to two retries 5 minutes
+  apart.
+- Shuts it down after the close (16:10 ET, or 13:10 on early-close days) once it isn't handling an alert or trade. If
+  it's still busy at 19:00 ET, it's left running and you get a notification.
+- Knows the NYSE calendar: weekends, holidays and early closes, from any time zone.
+- Steps aside when you take over: if you stop the bot yourself, it stays off until the next trading day, and a Trade
+  Secrets window you opened yourself is never started or stopped during the session.
+- Recovers from a crash or a PC restart during the session, once you're signed in again.
+- Cautious by design: if it can't confirm the bot's status, it doesn't stop anything.
+
+## Install
+
+**You need:** Windows 10 (version 2004 or later) or Windows 11, and the official Trade Secrets app. No programming
+knowledge, extra software or administrator rights are needed: the controller uses Windows PowerShell, which is part of
+Windows.
+
+1. **Get Trade Secrets** from its official releases page,
    [Freebie-Frenzy/rsa-frenzy-releases](https://github.com/Freebie-Frenzy/rsa-frenzy-releases/releases/latest)
-   (the Windows file is `trade-secrets-windows-x64.exe`). It can be stored in any folder and renamed (for example to
-   `Trade Secrets.exe`).
-2. Download **`TradeSecretsController-<version>.zip`** from the
-   [latest release of this project](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest)
-   (under **Assets**). Tip: right-click the ZIP > **Properties** > tick **Unblock** > **OK** before extracting, so
-   Windows doesn't warn about each script. Optional check: in Windows PowerShell,
-   `Get-FileHash .\TradeSecretsController-<version>.zip` must match the line in the release's `SHA256SUMS.txt`.
-   Each release's notes link its VirusTotal file report (v1.0.1:
-   [0 of 64 engines flagged it](https://www.virustotal.com/gui/file/6d901cbe985a019c0760d33b0df9d8f765b009c6e60ea512885567bec2cd11ea),
-   2026-12-11).
-3. Extract it to a folder where it can stay and only you can change, for example
-   `%LOCALAPPDATA%\Programs\TradeSecretsController-<version>` (not Downloads if you clean that folder: the scheduled
-   task runs the scripts from there). Avoid a new folder directly under `C:\`: other accounts on the PC can write there,
-   and Setup warns if they can.
-4. In that folder, double-click **`Setup.cmd`**. It:
-   - checks that the folder is complete;
-   - finds the bot (it looks on your Desktop, in Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs` for
-     `trade-secrets-windows-x64.exe` or `Trade Secrets.exe`);
-   - registers the scheduled task and adds **Trade Secrets Control** to the Start menu and the desktop;
-   - opens Trade Secrets Control.
-5. In Trade Secrets Control, click **Turn on**. The bot then starts and stops automatically on trading days.
+   (the Windows file is `trade-secrets-windows-x64.exe`), if you don't have it yet. Keep it on your Desktop or in
+   Downloads or Documents, and keep its name (`trade-secrets-windows-x64.exe`, or `Trade Secrets.exe`), so Setup can
+   find it.
+2. **Download the controller.** Open the [latest release](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest), scroll to **Assets** and click
+   **`TradeSecretsController-<version>.zip`** (for example `TradeSecretsController-1.0.1.zip`). Don't use the
+   "Source code" files: they're for developers.
+3. **Unblock the download (recommended).** In your Downloads folder, right-click the ZIP > **Properties**. If there's
+   an **Unblock** checkbox at the bottom, tick it and click **OK**. This removes Windows' "downloaded from the
+   internet" mark, so it doesn't warn you when Setup runs. Only do this for a file you downloaded from the release page above.
+4. **Open the install folder.** Open File Explorer, click the address bar at the top, paste
+   `%LOCALAPPDATA%\Programs` and press **Enter**. Then click the address bar again and copy the folder path it now
+   shows (**Ctrl+C**). *(If Windows can't find that folder, paste `%LOCALAPPDATA%` instead, then right-click an empty
+   space > **New** > **Folder**, name it `Programs` and open it.)*
+5. **Extract the ZIP there.** Right-click the ZIP > **Extract All...**, click in the folder box, press **Ctrl+A** then
+   **Ctrl+V** to paste the path you copied, and click **Extract**. A folder named `TradeSecretsController-<version>`
+   appears.
+6. **Run Setup.** Open that folder and double-click **`Setup.cmd`**. Setup shows its progress in a small black window and
+   adds **Trade Secrets Control** to the Start menu and the desktop. Then the control window opens.
+7. **Click Turn on schedule.** Automatic scheduling is now on: the bot starts and stops by itself on trading days.
 
-Optional: pin it with Start > All apps > right-click **Trade Secrets Control** > **Pin to Start**.
+Don't move, rename or delete this folder: the scheduled task runs the controller from it. Optional: Start > All apps > right-click
+**Trade Secrets Control** > **Pin to Start**.
 
-**If Setup can't find the bot** (it's somewhere else, or there's more than one copy), it says so. Either start the bot
-once and run Setup again, or tell it where the bot is, in Windows PowerShell inside the folder:
+**If Trade Secrets is stored somewhere else, or you have more than one copy:** Setup looks on your Desktop and in
+Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs`. Open the copy you use and double-click `Setup.cmd`
+again. Then, during market hours, click **Start bot** in the control window; outside market hours, close Trade
+Secrets instead (the controller doesn't start a copy you opened yourself). If you renamed the file to something else,
+see [Advanced](#advanced) (`-ExePath`).
 
-```powershell
-.\Setup.cmd -ExePath "D:\Apps\Trading\Trade Secrets.exe"
-```
+## Everyday use
 
-Running from a clone of this repository works the same way: the runtime files are in [`src`](src).
+Everything is done in the **Trade Secrets Control** window (Start menu or desktop).
 
-<details><summary>Installation details</summary>
+| To... | Do this |
+|---|---|
+| Turn automatic scheduling on | **Turn on schedule** |
+| Turn it off for 24 hours | **Pause schedule** (then **Resume schedule**, or it resumes by itself) |
+| Turn it off until you turn it back on | **Settings** > switch off **Start and stop automatically** > **Save**. The scheduled task keeps running but does nothing. |
+| Start or stop the bot now | **Start bot** / **Stop bot**. **Stop bot** also closes the Trade Secrets window. If the bot is busy, you're asked before anything is interrupted. A manual stop pauses automation until the next trading day. |
+| Change the start or shutdown times | **Settings** (all times are Eastern Time) |
+| See what happened | **Activity** (recent actions) and **Details** (information for troubleshooting) |
 
-- A Windows scheduled task, `\TradeSecretsController\Trade Secrets scheduler`, that runs a quick check every 5 minutes
-  while you're signed in. It needs no administrator rights and opens no window.
-- `Trade Secrets Control` shortcuts in the Start menu (All apps) and on the desktop.
-- Settings, state and the activity log in `%LOCALAPPDATA%\TradeSecretsController`, or next to the scripts if a
-  `config.json` is already there ("portable" mode).
+Good to know:
 
-`.\Setup.cmd -PlanOnly` shows all of this, and the task definition, without changing anything. If you ever remove the
-task, clicking **Turn on** in Trade Secrets Control sets it up again.
+- The control window doesn't need to be open. A Windows scheduled task checks every 5 minutes in the background,
+  without opening a window.
+- Your PC must be on, awake (not asleep) and **signed in to Windows** for the bot to start or stop (it's a desktop
+  app). After sleep or a restart, nothing happens until the PC is awake and you're signed in; the next check then catches
+  up.
+
+<details><summary>More screenshots</summary>
+
+**Before the open**<br>
+<img src="screenshots/before-open.png" width="320" alt="Before the open">
+
+**Paused after a manual stop**<br>
+<img src="screenshots/paused.png" width="320" alt="Paused for the day">
+
+**Market closed**<br>
+<img src="screenshots/closed.png" width="320" alt="Market closed">
+
+**Settings** (the installed version is shown at the bottom)<br>
+<img src="screenshots/settings.png" width="320" alt="Settings">
+
+**Activity**<br>
+<img src="screenshots/activity.png" width="320" alt="Activity">
+
+Also: [holiday](screenshots/holiday.png) · [early close](screenshots/early-close.png) ·
+[starting](screenshots/starting.png) · [stopping](screenshots/stopping.png) ·
+[high memory](screenshots/memory-high.png) · [problem](screenshots/error.png). The screenshots are rendered from the
+real control window code with simulated data, so no real account appears.
 </details>
 
-## Screenshots
+## Update, repair, roll back or uninstall
 
-| Before the open | Running | Paused after a manual stop |
-|---|---|---|
-| ![Control window before the open](screenshots/before-open.png) | ![Control window while the bot is running](screenshots/running.png) | ![Control window paused for the day](screenshots/paused.png) |
+Your settings and activity log are kept in every case unless you delete them. **Close the Trade Secrets Control
+window first** (only one can be open at a time, so an old one would stay in front).
 
-<sub>Rendered from the real control window code with simulated data, so no real account or session appears. More
-states: [market closed](screenshots/closed.png) · [holiday](screenshots/holiday.png) ·
-[early close](screenshots/early-close.png) · [starting](screenshots/starting.png) · [stopping](screenshots/stopping.png) ·
-[high memory](screenshots/memory-high.png) · [problem](screenshots/error.png) · [Settings](screenshots/settings.png) ·
-[Activity](screenshots/activity.png) · [150 % scaling](screenshots/running@150.png).</sub>
+- **Update:** download the new ZIP and repeat steps 3 to 6 of [Install](#install). The new version gets its own
+  folder; Setup moves the scheduler and the shortcuts to it (it never makes duplicates). Once the new version works
+  (its number is shown at the bottom of **Settings**), delete the old folder.
+- **Repair:** double-click `Setup.cmd` again in the installed folder.
+- **Roll back:** double-click `Setup.cmd` in the previous version's folder (or download that version's ZIP from the
+  [list of all releases](https://github.com/JettFlysHigh/trade-secrets-controller/releases), extract it the same way and
+  run its `Setup.cmd`).
+- **Uninstall:** double-click **`Uninstall.cmd`** in the installed folder. It removes the scheduler and the shortcuts;
+  the Trade Secrets app isn't touched. Then delete the folder. To also delete your settings and activity log, paste
+  `%LOCALAPPDATA%` into File Explorer's address bar, press **Enter** and delete the `TradeSecretsController` folder.
 
-The window shows the **Bot** and the **Schedule** as two separate statuses, the **Scheduled start** or
-**Scheduled shutdown** with a countdown over today's market session, the **Last activity** and the bot's
-**Page memory**, and two separate controls: **Start/Stop bot** and **Pause/Resume schedule**.
+## Is it safe?
 
-## Features
+The controller is a set of plain, readable PowerShell scripts. Each release is built from this repository by GitHub
+Actions, checked automatically (tests and a package check; every change is also secret-scanned) and published with its
+digital fingerprint.
+That reduces risk, but no scan or check can guarantee that software is completely safe: read
+[What it accesses](#what-it-accesses) and the [limitations](#known-issues-and-limitations) before you rely on it.
 
-- **Starts the bot on trading days** at 09:10 ET and confirms it's actually running, with up to two retries five
-  minutes apart.
-- **Shuts it down after the close** (16:10 ET, or 13:10 on early-close days), but only once the bot isn't processing
-  an alert or trade. If it's still busy at the shutdown deadline (19:00 ET), it's left running and you get a
-  notification.
-- **NYSE calendar built in.** Weekends, holidays and early closes are handled, in Eastern Time from any time zone,
-  including daylight saving.
-- **You stay in charge.** Stop the bot yourself and automation pauses until the next trading day. An app you opened by
-  hand is never started or stopped during the session.
-- **Fails safe.** If the bot's status can't be read and verified, nothing gets stopped. Daily limits prevent restart
-  loops.
-- **Recovers** from a crash or a PC restart during the session (once you're signed in again).
-- **A compact control window** with status, the next automatic action and a countdown, today's market hours, memory
-  use and recent activity, plus Start, Stop, Pause and Settings.
-- **Safe installs and updates.** Setup checks that the folder is complete, never creates a second task or duplicate
-  shortcuts, keeps your settings, and `Setup.cmd -Status` shows what's installed.
+- **VirusTotal.** VirusTotal checks a file with dozens of antivirus programs. Version 1.0.1:
+  [0 of 64 flagged it](https://www.virustotal.com/gui/file/6d901cbe985a019c0760d33b0df9d8f765b009c6e60ea512885567bec2cd11ea) (scanned 2026-12-11). That means none of them recognized anything harmful, not that the
+  file is guaranteed safe. Release notes link the report when one is available.
+- **Digital fingerprint (SHA-256).** A fingerprint is a long code calculated from a file. If even one byte of the
+  download changed, the fingerprint changes. It confirms the file is the one that was published; it can't tell you
+  whether that file is safe. Each release lists it in `SHA256SUMS.txt`. Checking it is optional; see below.
 
-## Requirements
+<details><summary>Optional: check the download's fingerprint</summary>
 
-- Windows 10 version 2004 or later, or Windows 11.
-- Windows PowerShell 5.1 (built into those Windows versions).
-- The Trade Secrets bot ([official releases](https://github.com/Freebie-Frenzy/rsa-frenzy-releases/releases/latest)).
-- You must be signed in to Windows for the automatic start and stop (the bot is a desktop app).
+1. Open your Downloads folder in File Explorer, click the address bar, type `powershell` and press **Enter**. A
+   Windows PowerShell window opens in that folder.
+2. Paste this (with your version number) and press **Enter**:
 
-## Usage
+   ```powershell
+   Get-FileHash .\TradeSecretsController-1.0.1.zip
+   ```
 
-| Task | How |
+3. Compare the long **Hash** value with the line for the same file in `SHA256SUMS.txt` on the
+   [release page](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest) (upper or lower case doesn't matter). For 1.0.1 it's
+   `6d901cbe985a019c0760d33b0df9d8f765b009c6e60ea512885567bec2cd11ea`. If they're different, don't use the file:
+   download it again from the release page.
+</details>
+
+### Windows security warnings
+
+The scripts aren't digitally signed (signing certificates cost money) and are new to Windows' reputation check, so
+Windows may show
+a warning when you open `Setup.cmd`, such as **"Windows protected your PC"** or **"Open File - Security Warning"**.
+That means Windows doesn't recognize the file, not that it found a problem. Unblocking the ZIP before extracting
+(install step 3) avoids it. If you still see it, don't click through: delete the extracted folder, unblock the ZIP
+(step 3), then extract it again (step 5). If Microsoft Defender or your antivirus reports a threat, don't run it:
+please [report it](SECURITY.md) instead.
+
+### What it accesses
+
+| | |
 |---|---|
-| Turn automatic scheduling on (first time) | Trade Secrets Control > **Turn on** |
-| Off for 24 hours | **Pause** (then **Resume**, or it resumes by itself) |
-| Off until you turn it back on | **Settings** > switch off **Start and stop automatically** > **Save**. The task keeps running but does nothing. |
-| Start or stop the bot now | **Start bot** / **Stop bot**. If the bot is busy when you click Stop, you're asked before anything is interrupted. A manual stop pauses automation until the next trading day. |
-| See what happened | **Activity** (recent actions and the activity log) and **Details** (technical information for troubleshooting) |
-| Stop the task entirely | Windows PowerShell: `Disable-ScheduledTask -TaskPath '\TradeSecretsController\' -TaskName 'Trade Secrets scheduler'` (`Enable-ScheduledTask` undoes it) |
-| Remove everything | Double-click `Uninstall.cmd` (see [below](#update-repair-rollback-and-uninstall)) |
+| **Runs as** | Your Windows user, with normal rights. No administrator rights, no service, no driver. |
+| **Trade Secrets** | Presses the app's own **Start**, **Stop** and **Close window** buttons (Windows UI Automation; if there's no Close window button, the standard window Close), and launches the app from the path you set. Never changes its files, settings, strategies or accounts. Setup looks for the app's `.exe` on your Desktop and in Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs`. |
+| **Bot status** | Requests `http://127.0.0.1:5671/api/status` on your own PC and uses only the `started` and `current_action` fields, and only when the port's listener belongs to the bot's own process tree (read from Windows' TCP listener table). The response also contains the bot's log messages, which can contain account details: they're received but never used, stored or logged. `current_action` (for example "Waiting for Monitor Alerts") does appear in the activity log. |
+| **Processes and system** | The Windows process list (ids, parents and names), command lines of WebView2 processes only (to find the bot's page renderer and its memory use), the PC's boot time, and the file times in Trade Secrets' own crash-log folder (`%APPDATA%\Trade Secrets\logs\crash_logs`, to notice a crash); never their contents. |
+| **Scheduled task** | One task in your own Task Scheduler folder (`\TradeSecretsController\`), every 5 minutes while you're signed in. |
+| **Files** | Its settings, state and activity log in `%LOCALAPPDATA%\TradeSecretsController` (or next to the scripts in portable mode), plus Start menu and desktop shortcuts. |
+| **Network** | None beyond the local status request above. No downloads, no updates fetched, no analytics, **no telemetry**. |
+| **Notifications** | Windows toast notifications on your PC only. |
 
-How the automatic start and stop works:
+Report security problems privately through
+[GitHub Security Advisories](https://github.com/JettFlysHigh/trade-secrets-controller/security/advisories/new); see
+[SECURITY.md](SECURITY.md).
 
-- The scheduled task checks every 5 minutes, **with no window open**. Neither Trade Secrets Control nor the bot has to
-  be running; the task opens and starts the bot at 09:10 ET on trading days and stops and closes it after the close.
-- It only runs while you're **signed in to Windows**. After a restart that stops at the sign-in screen, nothing happens
-  until you sign in; the next 5-minute check then catches up (including the 09:15 and 09:20 retries).
-- If you stop or close the bot yourself, it stays off until the next trading day.
+## Known issues and limitations
 
-## Configuration
+- **Trade Secrets' memory keeps growing while it runs.** Left running for about 13 days, its WebView2 process reached
+  about **7 GB** on my PC, growing roughly **0.4–0.6 GB per day**; restarting brought it back to **165 MB**. That's the
+  bot's own issue, reported in [docs/BUG_REPORT.md](docs/BUG_REPORT.md). The daily shutdown stops it from piling up
+  across days, but it's a mitigation, not a fix: memory still grows within each session.
+- **Signed in only.** The scheduled task runs only while you're signed in to Windows, because the bot is a desktop app.
+- **Depends on the app's buttons and status.** It drives the app's window through Windows UI Automation. If a future
+  Trade Secrets update renames the Start or Stop buttons or changes the status endpoint, the controller stops acting
+  rather than guess: you'll see "Not responding" or a failed start in Activity.
+- **No guarantee that a stop never meets a new alert.** "Idle" means the bot reports it's waiting for alerts. Before an
+  automatic or normal Stop, the controller needs that in a first reading and again at least 2 seconds later, in a final
+  check made after the window is restored and the Stop button is found, immediately before it presses Stop. An alert
+  that arrives in the moment between that last reading and the press (one local status request plus the button press;
+  expected well under a second, not measured against the real app) can't be detected from outside the app. Only Trade
+  Secrets itself could make "stop when idle" atomic. A confirmed **Stop anyway** skips the idle checks by design.
+- **External UI automation, not an integration.** The controller can only see what the app shows and reports. It can't
+  tell whether a brokerage order is in flight beyond the bot's own `current_action`, and it can't prevent the app from
+  misbehaving. Treat it as a convenience scheduler, not as a trading safety system.
+- **Time zones.** The 5-minute checks land exactly on 09:10 and 16:10 ET in time zones whose offset from Eastern Time
+  is a whole number of 5-minute steps (all US zones).
+- **Live verification so far:** one full trading day (2026-12-07): it opened the app and started the
+  bot at 09:10 ET on the first attempt (verified through the status), checked it every 5 minutes through the session,
+  and stopped and closed it at 16:10 ET once idle (verified). The renderer was 313 MB after the start and 460 MB just
+  before the close; closing the app released it. Recovery from a real crash or a PC restart hasn't happened during a
+  scheduled day yet; it's covered by the automated tests only.
+- **Unsigned scripts.** The release contains plain PowerShell and batch scripts (readable, not code-signed), so Windows
+  may show a warning when you open them; see [Windows security warnings](#windows-security-warnings).
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| "This folder is incomplete (missing: ...)" | The ZIP wasn't fully extracted. Extract the whole ZIP again (install step 5) and run `Setup.cmd` from the new folder. |
+| Setup says the bot's path is NOT SET, or Activity says "Trade Secrets.exe was not found" | Open the Trade Secrets copy you use and double-click `Setup.cmd` again. Then, during market hours, click **Start bot** in the control window; outside market hours, close Trade Secrets instead. A renamed file: see [Advanced](#advanced) (`-ExePath`). |
+| "Another Trade Secrets scheduler task exists" | Another copy of the controller is installed. Double-click `Uninstall.cmd` in that copy's folder, then run `Setup.cmd` again. If that folder no longer exists, see [Advanced](#advanced) (`-ReplaceExisting`). |
+| "The scheduler isn't installed" | Double-click `Setup.cmd` in the controller's folder. |
+| "The scheduler hasn't run in the last 15 minutes" or "disabled in Task Scheduler" | Double-click `Setup.cmd` in the installed folder to repair it. |
+| "Not responding" (Open, but not answering) | Trade Secrets is open but isn't reporting its status, so nothing is stopped automatically. Restart Trade Secrets. If it continues after a Trade Secrets update, please [open an issue](https://github.com/JettFlysHigh/trade-secrets-controller/issues). |
+| "Settings can't be used: ..." | `config.json` has an invalid value, and the message names it. **Details** shows the data folder: open `config.json` there with Notepad and correct the value, or delete `config.json`, double-click `Setup.cmd` again to get the defaults and click **Turn on schedule**. |
+| A Windows security warning | See [Windows security warnings](#windows-security-warnings). |
+| Something else | Check **Activity** and **Details** in the control window, and the activity log (`controller.log` in the data folder). Leave account details out of any [issue](https://github.com/JettFlysHigh/trade-secrets-controller/issues) you open. |
+
+## Advanced
+
+<details><summary>Setup and uninstall options (Windows PowerShell)</summary>
+
+Open Windows PowerShell in the controller's folder (type `powershell` in File Explorer's address bar there), then:
+
+| Command | What it does |
+|---|---|
+| `.\Setup.cmd -Status` | Shows the installed version, folders, scheduler state and last result, and the shortcuts |
+| `.\Setup.cmd -PlanOnly` | Shows what Setup would do, without changing anything |
+| `.\Setup.cmd -ExePath "D:\Apps\Trade Secrets.exe"` | Uses this copy of the bot |
+| `.\Setup.cmd -ReplaceExisting` | Replaces another copy's scheduler task |
+| `.\Uninstall.cmd -RemoveData` | Uninstalls and also deletes settings and the activity log |
+| `Disable-ScheduledTask -TaskPath '\TradeSecretsController\' -TaskName 'Trade Secrets scheduler'` | Stops the scheduled task entirely (`Enable-ScheduledTask` undoes it) |
+
+Two copies never run side by side: if Setup finds another copy's scheduler task, it stops and explains.
+`Uninstall.cmd` in an old folder leaves the task alone once it runs a newer copy. When you update, settings kept next to
+an old copy's scripts (portable mode) are copied to the data folder, and the old folder isn't changed.
+</details>
+
+<details><summary>What Setup installs</summary>
+
+- A Windows scheduled task, `\TradeSecretsController\Trade Secrets scheduler`, that runs a quick check every 5 minutes
+  while you're signed in. It runs as your user with normal rights and opens no window.
+- `Trade Secrets Control` shortcuts in the Start menu (All apps) and on the desktop.
+- Settings, state and the activity log (`controller.log`) in `%LOCALAPPDATA%\TradeSecretsController`, or next to the
+  scripts if a `config.json` is already there ("portable" mode).
+
+Setup warns if other accounts on the PC can change the scripts in the folder you chose (for example a new folder
+directly under `C:\`). If you remove the task, double-click `Setup.cmd` again to restore it.
+</details>
+
+<details><summary>All settings (config.json)</summary>
 
 **Settings** in the control window has the start time, the latest automatic start, the wait after the close, the
 shutdown deadline and the optional memory-triggered restart (off by default). All times are Eastern. The installed
@@ -151,99 +286,7 @@ File Explorer's address bar), or the controller's own folder in portable mode. *
 | `taskPath` / `taskName` | `\TradeSecretsController\` / `Trade Secrets scheduler` | Where the scheduled task lives (run Setup again after changing them) |
 
 Invalid settings are refused with a message naming the setting; until they're fixed the scheduler does nothing.
-
-## Update, repair, rollback and uninstall
-
-Your settings and activity log are kept in every case below unless you explicitly remove them.
-
-- **Update:** download the new release ZIP, extract it to a new folder (for example
-  `%LOCALAPPDATA%\Programs\TradeSecretsController-1.1.0`) and double-click `Setup.cmd` there. The scheduled task and the shortcuts
-  move to the new folder (updated in place, never duplicated). Settings in `%LOCALAPPDATA%\TradeSecretsController` are
-  used as they are; settings kept next to the old copy's scripts (portable mode) are copied to the new data folder,
-  and the old folder isn't changed. Keep the old folder until the new version is working, then delete it.
-  Extracting over the existing folder and running `Setup.cmd` again also works.
-- **Repair:** double-click `Setup.cmd` again in the installed folder. It re-registers the task and the shortcuts and
-  keeps your settings.
-- **Rollback:** double-click `Setup.cmd` in the previous version's folder (or extract the previous release's ZIP
-  again). The task and shortcuts point back to that copy; settings are kept.
-- **Uninstall:** double-click `Uninstall.cmd` in the installed folder. It removes the scheduled task and the shortcuts;
-  Trade Secrets itself isn't touched. Settings and the activity log stay so a reinstall picks them up. To delete them
-  too, run `.\Uninstall.cmd -RemoveData` in Windows PowerShell inside the folder. Then delete the folder.
-- **Check what's installed:** `.\Setup.cmd -Status` shows the installed version, the install and data folders, the
-  task state and last result, and the shortcuts. `.\Setup.cmd -PlanOnly` shows what Setup would do, without changing
-  anything.
-
-Two copies never run side by side: if Setup finds a scheduler task of another copy under a different task name or
-folder, it stops and explains. Uninstall that copy first, or run `.\Setup.cmd -ReplaceExisting` to replace it.
-`Uninstall.cmd` in an old folder leaves the task alone once it runs a newer copy.
-
-## Known issues and limitations
-
-- **Trade Secrets' memory keeps growing while it runs.** Left running for about 13 days, its WebView2 process reached
-  about **7 GB** on my PC, growing roughly **0.4–0.6 GB per day**; restarting brought it back to **165 MB**. That's the
-  bot's own issue, reported in [docs/BUG_REPORT.md](docs/BUG_REPORT.md). The daily shutdown stops it from piling up
-  across days, but it's a mitigation, not a fix: memory still grows within each session.
-- **Signed in only.** The scheduled task runs only while you're signed in to Windows, because the bot is a desktop app.
-- **Depends on the app's buttons and status.** It drives the app's window through Windows UI Automation. If a future
-  Trade Secrets update renames the Start or Stop buttons or changes the status endpoint, the controller stops acting
-  rather than guess: you'll see "Status unavailable" or a failed start in Activity.
-- **No guarantee that a stop never meets a new alert.** "Idle" means the bot reports it's waiting for alerts. Before an
-  automatic or normal Stop, the controller needs that in a first reading and again at least 2 seconds later, in a final
-  check made after the window is restored and the Stop button is found, immediately before it presses Stop. An alert
-  that arrives in the moment between that last reading and the press (one local status request plus the button press;
-  expected well under a second, not measured against the real app) can't be detected from outside the app. Only Trade
-  Secrets itself could make "stop when idle" atomic. A confirmed **Stop anyway** skips the idle checks by design.
-- **External UI automation, not an integration.** The controller can only see what the app shows and reports. It can't
-  tell whether a brokerage order is in flight beyond the bot's own `current_action`, and it can't prevent the app from
-  misbehaving. Treat it as a convenience scheduler, not as a trading safety system.
-- **Time zones.** The 5-minute checks land exactly on 09:10 and 16:10 ET in time zones whose offset from Eastern Time
-  is a whole number of 5-minute steps (all US zones).
-- **Live verification so far:** a full live trading day completed successfully on Dec 7, 2026: it opened the app and started the
-  bot at 09:10 ET on the first attempt (verified through the status), checked it every 5 minutes through the session,
-  and stopped and closed it at 16:10 ET once idle (verified). The renderer was 313 MB after the start and 460 MB just
-  before the close; closing the app released it. Recovery from a real crash or a PC restart hasn't happened during a
-  scheduled day yet; it's covered by the automated tests only.
-- **Unsigned scripts.** The release contains plain PowerShell and batch scripts (readable, not code-signed), so Windows
-  may warn about files from the internet; see the Unblock tip in [Download and install](#download-and-install).
-
-## Troubleshooting
-
-| Symptom | What to do |
-|---|---|
-| Not sure what's installed or which folder is used | `.\Setup.cmd -Status` (Windows PowerShell, in the controller's folder) |
-| "This folder is incomplete (missing: ...)" | The ZIP wasn't fully extracted. Extract the whole ZIP again and run `Setup.cmd` from that folder. |
-| "Another Trade Secrets scheduler task exists" | Another copy is installed. Run `Uninstall.cmd` in that copy's folder, or `.\Setup.cmd -ReplaceExisting` to replace it. |
-| Setup says the bot's path is NOT SET | Start the bot once and run Setup again, or `.\Setup.cmd -ExePath "C:\...\Trade Secrets.exe"`. |
-| Banner "The scheduler isn't installed" | Double-click `Setup.cmd` (or click **Turn on**). |
-| Banner "The scheduler hasn't run in the last 15 minutes" or "disabled in Task Scheduler" | `.\Setup.cmd -Status` shows the task state and last result; `Setup.cmd` repairs the task; `Enable-ScheduledTask` re-enables it. |
-| "Status unavailable" | The app is open but isn't answering its local status; nothing is stopped automatically. Restart Trade Secrets; if it persists after a Trade Secrets update, open an issue. |
-| "Settings can't be used: ..." | `config.json` has an invalid value and the message names it. Fix it in the data folder (see Details), or delete `config.json` and run Setup again for the defaults. |
-| Windows warns about each script / "Windows protected your PC" | Unblock the ZIP before extracting (see [Download and install](#download-and-install)). |
-| Something else | **Activity** and **Details** in the control window, and the activity log (`controller.log` in the data folder). Please leave account details out of any issue you open. |
-
-## What it accesses
-
-| | |
-|---|---|
-| **Runs as** | Your Windows user, with normal rights. No administrator rights, no service, no driver. |
-| **Trade Secrets** | Presses the app's own **Start**, **Stop** and **Close window** buttons (Windows UI Automation; if there's no Close window button, the standard window Close), and launches the app from the path you set. Never changes its files, settings, strategies or accounts. Setup looks for the app's `.exe` on your Desktop and in Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs`. |
-| **Bot status** | Requests `http://127.0.0.1:5671/api/status` on your own PC and uses only the `started` and `current_action` fields, and only when the port's listener belongs to the bot's own process tree (read from Windows' TCP listener table). The response also contains the bot's log messages, which can contain account details: they're received but never used, stored or logged. `current_action` (for example "Waiting for Monitor Alerts") does appear in the activity log. |
-| **Processes and system** | The Windows process list (ids, parents and names), command lines of WebView2 processes only (to find the bot's page renderer and its memory use), the PC's boot time, and the file times in Trade Secrets' own crash-log folder (`%APPDATA%\Trade Secrets\logs\crash_logs`, to notice a crash); never their contents. |
-| **Scheduled task** | One task in your own Task Scheduler folder (`\TradeSecretsController\`), every 5 minutes while you're signed in. |
-| **Files** | Its settings, state and activity log in `%LOCALAPPDATA%\TradeSecretsController` (or next to the scripts in portable mode), plus Start menu and desktop shortcuts. |
-| **Network** | None beyond the local status request above. No downloads, no updates fetched, no analytics, **no telemetry**. |
-| **Notifications** | Windows toast notifications on your PC only. |
-
-Everything is plain, readable PowerShell; the release ZIP is built from this repository by GitHub Actions and published
-with a `SHA256SUMS.txt`.
-
-## Security
-
-Please report security problems privately through
-[GitHub Security Advisories](https://github.com/JettFlysHigh/trade-secrets-controller/security/advisories/new); see
-[SECURITY.md](SECURITY.md). The controller never changes Trade Secrets' files, settings or strategies, and never uses,
-stores or logs the bot's log messages, which can contain account details: it only reads the `started` and
-`current_action` status fields.
+</details>
 
 ## Documentation
 
@@ -255,6 +298,10 @@ stores or logs the bot's log messages, which can contain account details: it onl
   releases are made.
 
 ## For developers
+
+<details><summary>Repository layout, tests and building</summary>
+
+Running from a clone of this repository works the same way as the release: the runtime files are in [`src`](src).
 
 | | |
 |---|---|
@@ -272,9 +319,10 @@ stores or logs the bot's log messages, which can contain account details: it onl
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1
 ```
 
-GitHub Actions runs the tests and builds the package on every push; pushing a `vX.Y.Z` tag publishes a release.
+GitHub Actions runs the tests and builds the package on every pull request and every push to main; pushing a `vX.Y.Z` tag publishes a release.
 Measured on my PC, the control window uses about 190 MB of RAM while open. Each 5-minute scheduler run takes under a
 second and then exits.
+</details>
 
 ## How this was made
 
