@@ -273,11 +273,60 @@ function Get-TsBotProcessNames {
   @($names | Sort-Object -Unique)
 }
 function Get-TsBotProcesses {
-  # All bot processes: @{ Id; Path; HasWindow; Handle; StartTime (local) }. Matches the official download name
-  # (trade-secrets-windows-x64.exe), the common rename "Trade Secrets.exe", and whatever file exePath points to.
-  @(Get-Process -Name (Get-TsBotProcessNames) -ErrorAction SilentlyContinue | ForEach-Object {
+  # All bot processes: @{ Id; Path; HasWindow; Handle; StartTime (local); ParentId; Root }. Matches the official download
+  # name (trade-secrets-windows-x64.exe), the common rename "Trade Secrets.exe", and whatever file exePath points to.
+  # One running copy of Trade Secrets is two processes of the same file: a launcher without a window and the app it starts
+  # (with the window). Root = $false marks a process started by another bot process of the same file (part of the same
+  # copy); every Root = $true process is a separate copy. Count copies with Get-TsBotInstanceCount, never processes.
+  $ps = @(Get-Process -Name (Get-TsBotProcessNames) -ErrorAction SilentlyContinue)
+  if (-not $ps) { return @() }
+  $parent = @{}
+  $filter = ($ps | ForEach-Object { "ProcessId = $($_.Id)" }) -join ' OR '
+  # If the parents can't be read, every process counts as its own copy: nothing is pressed (fail-safe), and the refusal
+  # says why ($TsParentLookupFailed) instead of looking like a missing button.
+  $script:TsParentLookupFailed = $false
+  try { foreach ($w in @(Get-CimInstance Win32_Process -Filter $filter -Property ProcessId, ParentProcessId)) { $parent[[int]$w.ProcessId] = [int]$w.ParentProcessId } }
+  catch { $script:TsParentLookupFailed = $true }
+  Add-TsBotRoot @($ps | ForEach-Object {
     $st = try { $_.StartTime } catch { $null }
-    [pscustomobject]@{ Id = $_.Id; Path = $_.Path; HasWindow = ($_.MainWindowHandle -ne [IntPtr]::Zero); Handle = $_.MainWindowHandle; StartTime = $st } })
+    [pscustomobject]@{ Id = $_.Id; Path = $_.Path; HasWindow = ($_.MainWindowHandle -ne [IntPtr]::Zero); Handle = $_.MainWindowHandle; StartTime = $st
+                       ParentId = $parent[[int]$_.Id]; Root = $true } })
+}
+function Add-TsBotRoot($Procs) {
+  # Sets Root = $false on each process whose parent is another of these processes with the same, known file path that
+  # did not start after it (a reused process id of a newer launcher never adopts an older app).
+  $by = @{}; foreach ($p in @($Procs)) { $by[[int]$p.Id] = $p }
+  foreach ($p in @($Procs)) {
+    $pp = $p.ParentId; $par = if ($null -ne $pp -and [int]$pp -ne [int]$p.Id) { $by[[int]$pp] } else { $null }
+    $older = $par -and (-not $par.StartTime -or -not $p.StartTime -or $par.StartTime -le $p.StartTime)
+    $p.Root = -not ($par -and $older -and $p.Path -and $par.Path -eq $p.Path)
+  }
+  @($Procs)
+}
+function Get-TsCopyProblem($Procs) {
+  # $null when exactly one copy with exactly one window runs; otherwise why not (for the result message).
+  $n = Get-TsBotInstanceCount $Procs
+  if ($n -gt 1) {
+    if ($script:TsParentLookupFailed) { return "Windows didn't report which Trade Secrets process started which, so it can't tell one copy from two (nothing was pressed)" }
+    return 'more than one copy of Trade Secrets is running'
+  }
+  if (@($Procs | Where-Object HasWindow).Count -ne 1) { return 'the Trade Secrets window was not found' }
+  $null
+}
+function Test-TsStatusFromWindow([int]$WindowPid) {
+  # The status endpoint must belong to the window's own process or a process it started (measured 2026-12-12: the
+  # window process itself listens), so no other process - including another copy - can vouch for this window.
+  $owner = Get-TsStatusOwnerPid; if (-not $owner) { return $false }
+  if ([int]$owner -eq $WindowPid) { return $true }
+  $ids = New-Object System.Collections.Generic.HashSet[int]; [void]$ids.Add($WindowPid); $all = Get-TsProcessTable
+  do { $added = $false; foreach ($p in $all) { if ($ids.Contains($p.ParentId) -and $ids.Add($p.Id)) { $added = $true } } } while ($added)
+  $ids.Contains([int]$owner)
+}
+function Get-TsBotInstanceCount($Procs) {
+  # Separate running copies of Trade Secrets (a launcher and the app it started are one copy). A process without the
+  # Root property counts as its own copy.
+  if ($null -eq $Procs) { $Procs = @(Get-TsBotProcesses) }
+  @($Procs | Where-Object { $_.Root -ne $false }).Count
 }
 function Get-TsProcessTable {
   # Ids, parents and names of all processes (to find the bot's descendants); command lines only of WebView2 processes
@@ -359,7 +408,9 @@ function Invoke-TsButton([string]$Name, [scriptblock]$Guard) {
   # nothing is pressed, $false is returned and the result is left in $script:TsGuardRefusal.
   Assert-TsLive "press $Name"
   $script:TsGuardRefusal = $null
-  $w = @(Get-TsBotProcesses); if ($w.Count -ne 1 -or -not $w[0].HasWindow) { return $false }   # one instance only: never press in a window another instance's status vouched for
+  $all = @(Get-TsBotProcesses); $w = @($all | Where-Object HasWindow)
+  # one copy only, and the status must come from this window's process: never press in a window another copy vouched for
+  if ($null -ne (Get-TsCopyProblem $all) -or -not (Test-TsStatusFromWindow $w[0].Id)) { return $false }
   Initialize-TsUia; $h = $w[0].Handle; $wasMin = [TsWin]::IsIconic($h)
   if ($wasMin) { [void][TsWin]::ShowWindow($h, 4) }   # SW_SHOWNOACTIVATE
   try {
@@ -373,7 +424,8 @@ function Invoke-TsButton([string]$Name, [scriptblock]$Guard) {
 function Close-TsWindow {
   # Fallback when the app has no "Close window" button: the standard window Close.
   Assert-TsLive 'close window'
-  $w = @(Get-TsBotProcesses); if ($w.Count -ne 1 -or -not $w[0].HasWindow) { return $false }
+  $all = @(Get-TsBotProcesses); $w = @($all | Where-Object HasWindow)
+  if ($null -ne (Get-TsCopyProblem $all)) { return $false }
   Initialize-TsUia
   [Windows.Automation.AutomationElement]::FromHandle($w[0].Handle).GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); $true
 }
@@ -451,6 +503,8 @@ function Start-TsBot([switch]$AllowLaunch, [switch]$AllowPress) {
   if (-not $st.Valid) { $r.Code = 'status'; $r.Message = "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason))"; return $r }
   if ($st.Started) { $r.Ok = $true; $r.Code = 'already'; $r.Message = 'the bot was already running'; return $r }
   if (-not $AllowPress) { $r.Code = 'start-limit'; $r.Message = 'the daily limit of start attempts was reached'; return $r }
+  $why = Get-TsCopyProblem @(Get-TsBotProcesses)
+  if ($why) { $r.Code = 'multiple-instances'; $r.Message = "$why, so Start wasn't pressed"; return $r }
   $r.Pressed = $true
   if (-not (Invoke-TsButton 'Start')) { $r.Code = 'no-start-button'; $r.Message = "the Start button wasn't found"; return $r }
   if (Wait-TsCondition { $s = Get-TsStatus; $s.Valid -and $s.Started } 30) { $r.Ok = $true; $r.Code = 'started'; $r.Message = 'started (verified)'; return $r }
@@ -462,7 +516,7 @@ function Test-TsStopStillSafe {
   # last idle reading is as late as possible.
   $st = Get-TsStatus
   if (-not $st.Valid) { return (New-TsResult $false 'status-unavailable' "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason)), so nothing was stopped") }
-  if (@(Get-TsBotProcesses).Count -gt 1) { return (New-TsResult $false 'multiple-instances' 'more than one Trade Secrets process is running, so nothing was stopped') }
+  if ((Get-TsBotInstanceCount) -gt 1) { return (New-TsResult $false 'multiple-instances' "$(Get-TsCopyProblem @(Get-TsBotProcesses)), so nothing was stopped") }
   if (-not $st.Started) { return (New-TsResult $true 'already-stopped' 'the bot had already stopped') }
   if (-not $st.Idle) { return (New-TsResult $false 'busy' "busy: $($st.Action)") }
   # This last read isn't re-checked for ownership: it can only refuse, or confirm what the owned read just above said.
@@ -489,8 +543,8 @@ function Stop-TsBot([switch]$Close, [switch]$Force) {
   $st = Get-TsStatus
   if (-not $st.Valid) { return (New-TsResult $false 'status-unavailable' "the bot's status couldn't be read ($(Get-TsReasonText $st.Reason)), so nothing was stopped") }
   if (@(Get-TsBotProcesses | Where-Object HasWindow).Count -gt 1) { return (New-TsResult $false 'multiple-windows' 'more than one Trade Secrets window is open') }
-  # Status is accepted from any bot process, so with two instances (one hidden) the idle one could vouch for the busy one.
-  if (@(Get-TsBotProcesses).Count -gt 1) { return (New-TsResult $false 'multiple-instances' 'more than one Trade Secrets process is running, so nothing was stopped') }
+  # Status is accepted from any bot process, so with two copies (one hidden) the idle one could vouch for the busy one.
+  if ((Get-TsBotInstanceCount) -gt 1) { return (New-TsResult $false 'multiple-instances' "$(Get-TsCopyProblem @(Get-TsBotProcesses)), so nothing was stopped") }
   if ($st.Started) {
     if (-not $Force) {
       if (-not $st.Idle) { return (New-TsResult $false 'busy' "busy: $($st.Action)") }

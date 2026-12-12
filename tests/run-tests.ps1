@@ -55,10 +55,14 @@ function Invoke-TsLaunch([string]$Exe) {
 }
 function Send-TsToast([string]$Title, [string]$Body) { [void]$M.Calls.Add("toast $Title") }
 function Test-TsButton([string]$Name) { @($M.Procs | Where-Object HasWindow).Count -eq 1 -and $M.Buttons[$Name] }
+# Same copy rule as the real Invoke-TsButton/Close-TsWindow: exactly one running copy and exactly one window.
+function Test-MockOneCopy {
+  $null -eq (Get-TsCopyProblem @($M.Procs)) -and (Test-TsStatusFromWindow (@($M.Procs | Where-Object HasWindow)[0]).Id)
+}
 function Invoke-TsButton([string]$Name, [scriptblock]$Guard) {
   # Mirrors the real order: find the window and button, then the guard, then the press.
   $script:TsGuardRefusal = $null
-  if (@($M.Procs | Where-Object HasWindow).Count -ne 1 -or -not $M.Buttons[$Name]) { [void]$M.Calls.Add("press $Name"); return $false }
+  if (-not (Test-MockOneCopy) -or -not $M.Buttons[$Name]) { [void]$M.Calls.Add("press $Name"); return $false }
   if ($M.BeforeGuard) { $f = $M.BeforeGuard; $M.BeforeGuard = $null; & $f }   # e.g. an alert arriving while the window is restored
   if ($Guard) { [void]$M.Calls.Add("guard $Name"); $x = & $Guard; if ($null -ne $x) { $script:TsGuardRefusal = $x; return $false } }
   [void]$M.Calls.Add("press $Name")
@@ -225,6 +229,49 @@ Test 'stop: refuses when a second, windowless instance could vouch for the visib
                                [pscustomobject]@{ Id = 200; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2 })
   $r = Stop-TsBot -Close; ShouldEq $r.Code 'multiple-instances' 'code'; Should (-not $r.Ok) 'not ok'; ShouldEq (Count 'press*') 0 'presses'
   $r = Stop-TsBot -Force; ShouldEq $r.Code 'multiple-instances' 'forced code'; ShouldEq (Count 'press*') 0 'forced presses'
+}
+Test 'copies: the launcher and the app it starts are one copy (the real app runs as two processes)' {
+  # Measured 2026-12-12: Trade Secrets.exe starts a second Trade Secrets.exe (same file) that owns the window. 1.0.1
+  # counted processes, saw two and refused every Start and Stop (Dec 11: "the Start button wasn't found").
+  $pair = Add-TsBotRoot @([pscustomobject]@{ Id = 100; Path = $FakeExe; HasWindow = $false; Handle = [IntPtr]0; ParentId = 50; Root = $true },
+                          [pscustomobject]@{ Id = 200; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2; ParentId = 100; Root = $true })
+  ShouldEq (Get-TsBotInstanceCount $pair) 1 'pair = one copy'; Should ($pair[0].Root -and -not $pair[1].Root) 'launcher is the root'
+  $two = Add-TsBotRoot @($pair + [pscustomobject]@{ Id = 300; Path = $FakeExe; HasWindow = $false; Handle = [IntPtr]0; ParentId = 50; Root = $true })
+  ShouldEq (Get-TsBotInstanceCount $two) 2 'separate launch = second copy'
+  $other = Add-TsBotRoot @([pscustomobject]@{ Id = 100; Path = $FakeExe; HasWindow = $false; Handle = [IntPtr]0; ParentId = 50; Root = $true },
+                           [pscustomobject]@{ Id = 200; Path = 'C:\elsewhere\Trade Secrets.exe'; HasWindow = $true; Handle = [IntPtr]2; ParentId = 100; Root = $true })
+  ShouldEq (Get-TsBotInstanceCount $other) 2 'child of a different file = separate copy'
+  $nopath = Add-TsBotRoot @([pscustomobject]@{ Id = 100; Path = $null; HasWindow = $false; Handle = [IntPtr]0; ParentId = 50; Root = $true },
+                            [pscustomobject]@{ Id = 200; Path = $null; HasWindow = $true; Handle = [IntPtr]2; ParentId = 100; Root = $true })
+  ShouldEq (Get-TsBotInstanceCount $nopath) 2 'unknown paths are never merged'
+}
+Test 'copies: Start and Stop work with the real two-process layout, and still refuse a second copy' {
+  $pair = { Add-TsBotRoot @([pscustomobject]@{ Id = 100; Path = $FakeExe; HasWindow = $false; Handle = [IntPtr]0; ParentId = 50; Root = $true; StartTime = [datetime]'2026-12-07T09:10:00' },
+                            [pscustomobject]@{ Id = 200; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2; ParentId = 100; Root = $true; StartTime = [datetime]'2026-12-07T09:10:02' }) }
+  Set-Bot -Id 200 -Started $false; $M.Procs = & $pair
+  $r = Start-TsBot -AllowPress; Should $r.Ok "start ok ($($r.Code))"; ShouldEq (Count 'press Start') 1 'Start pressed'; ShouldEq $r.Pid 200 'owned = window process'
+  Reset-Mock; Set-Bot -Id 200; $M.Procs = & $pair
+  $r = Stop-TsBot -Close; Should $r.Ok "stop ok ($($r.Code))"; ShouldEq (Count 'press Stop') 1 'Stop pressed'
+  Reset-Mock; Set-Bot -Id 200; $M.Procs = @(& $pair) + [pscustomobject]@{ Id = 300; Path = $FakeExe; HasWindow = $false; Handle = [IntPtr]0; ParentId = 50; Root = $true }
+  $r = Stop-TsBot -Close; ShouldEq $r.Code 'multiple-instances' 'second copy refused'; ShouldEq (Count 'press*') 0 'no presses'
+}
+Test 'copies: unreadable process parents, a reused process id and a foreign status listener all refuse the press' {
+  $mk = { param($ppid, $pst) Add-TsBotRoot @(
+    [pscustomobject]@{ Id = 100; Path = $FakeExe; HasWindow = $false; Handle = [IntPtr]0; ParentId = 50; Root = $true; StartTime = $pst },
+    [pscustomobject]@{ Id = 200; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2; ParentId = $ppid; Root = $true; StartTime = [datetime]'2026-12-07T09:10:02' }) }
+  # Windows didn't report parents (CIM failure): two copies as far as anyone can tell, and the message says why
+  Set-Bot -Id 200 -Started $false; $M.Procs = & $mk $null ([datetime]'2026-12-07T09:10:00'); $script:TsParentLookupFailed = $true
+  try { $r = Start-TsBot -AllowPress; ShouldEq $r.Code 'multiple-instances' 'code'; Should ($r.Message -match "didn't report") "message ($($r.Message))"; ShouldEq (Count 'press*') 0 'no presses' }
+  finally { $script:TsParentLookupFailed = $false }
+  # the "parent" started after the app: a reused process id, not its launcher
+  ShouldEq (Get-TsBotInstanceCount (& $mk 100 ([datetime]'2026-12-07T09:30:00'))) 2 'reused id = separate copy'
+  # status answered by the launcher, not by the window's process: no press
+  Reset-Mock; Set-Bot -Id 200 -Started $false; $M.Procs = & $mk 100 ([datetime]'2026-12-07T09:10:00'); $M.Owner = 100
+  $r = Start-TsBot -AllowPress; Should (-not $r.Ok) 'not ok'; ShouldEq (Count 'press Start') 1 'refused inside the press (counted as attempt)'; Should (-not $M.Status.started) 'never started'
+  # status answered by a process the window started: allowed
+  Reset-Mock; Set-Bot -Id 200 -Started $false; $M.Procs = & $mk 100 ([datetime]'2026-12-07T09:10:00'); $M.Owner = 300
+  $M.Table = @([pscustomobject]@{ Id = 300; ParentId = 200; Name = 'msedgewebview2.exe'; CommandLine = $null })
+  $r = Start-TsBot -AllowPress; Should $r.Ok "child listener ok ($($r.Code))"
 }
 Test 'supply chain: the app downloads nothing and the repo ships no executables' {
   # The only network call is the bot's own status endpoint on 127.0.0.1; no installer or script fetches code.
