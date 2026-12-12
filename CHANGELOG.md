@@ -10,6 +10,9 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 ## [Unreleased]
 
 ### Changed
+- README rewritten for first-time users: a download link and screenshot at the top, step-by-step installation with
+  ordinary Windows actions (no PowerShell needed), plain-English VirusTotal, fingerprint and Windows-warning
+  explanations, and the technical details in expandable sections. No change to the application.
 - README links the VirusTotal file report of the v1.0.1 release ZIP (0 of 64 engines).
 - Settings screenshot re-rendered with the 1.0.1 version label (no other screenshot changed).
 
