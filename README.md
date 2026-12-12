@@ -58,17 +58,18 @@ Windows.
 5. **Extract the ZIP there.** Right-click the ZIP > **Extract All...**, click in the folder box, press **Ctrl+A** then
    **Ctrl+V** to paste the path you copied, and click **Extract**. A folder named `TradeSecretsController-<version>`
    appears.
-6. **Run Setup.** Open that folder and double-click **`Setup.cmd`**. A small black window shows the progress and adds
-   **Trade Secrets Control** to the Start menu and the desktop. Then the control window opens.
+6. **Run Setup.** Open that folder and double-click **`Setup.cmd`**. Setup shows its progress in a small black window and
+   adds **Trade Secrets Control** to the Start menu and the desktop. Then the control window opens.
 7. **Click Turn on schedule.** Automatic scheduling is now on: the bot starts and stops by itself on trading days.
 
 Don't move, rename or delete this folder: the scheduled task runs the controller from it. Optional: Start > All apps > right-click
 **Trade Secrets Control** > **Pin to Start**.
 
 **If Trade Secrets is stored somewhere else, or you have more than one copy:** Setup looks on your Desktop and in
-Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs`. Open the copy you use, double-click `Setup.cmd`
-again, then **close Trade Secrets** before the next trading day (the controller never starts or stops a copy you
-opened yourself that day). If you renamed the file to something else, see [Advanced](#advanced) (`-ExePath`).
+Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs`. Open the copy you use and double-click `Setup.cmd`
+again. Then, during market hours, click **Start bot** in the control window; outside market hours, close Trade
+Secrets instead (the controller doesn't start a copy you opened yourself). If you renamed the file to something else,
+see [Advanced](#advanced) (`-ExePath`).
 
 ## Everyday use
 
@@ -88,7 +89,8 @@ Good to know:
 - The control window doesn't need to be open. A Windows scheduled task checks every 5 minutes in the background,
   without opening a window.
 - Your PC must be on, awake (not asleep) and **signed in to Windows** for the bot to start or stop (it's a desktop
-  app). After a restart or sleep, nothing happens until you sign in; the next check then catches up.
+  app). After sleep or a restart, nothing happens until the PC is awake and you're signed in; the next check then catches
+  up.
 
 <details><summary>More screenshots</summary>
 
@@ -183,9 +185,6 @@ please [report it](SECURITY.md) instead.
 | **Network** | None beyond the local status request above. No downloads, no updates fetched, no analytics, **no telemetry**. |
 | **Notifications** | Windows toast notifications on your PC only. |
 
-Everything is plain, readable PowerShell; the release ZIP is built from this repository by GitHub Actions and published
-with a `SHA256SUMS.txt`.
-
 Report security problems privately through
 [GitHub Security Advisories](https://github.com/JettFlysHigh/trade-secrets-controller/security/advisories/new); see
 [SECURITY.md](SECURITY.md).
@@ -211,7 +210,7 @@ Report security problems privately through
   misbehaving. Treat it as a convenience scheduler, not as a trading safety system.
 - **Time zones.** The 5-minute checks land exactly on 09:10 and 16:10 ET in time zones whose offset from Eastern Time
   is a whole number of 5-minute steps (all US zones).
-- **Live verification so far:** one full live trading day (2026-12-07) has been verified: it opened the app and started the
+- **Live verification so far:** one full trading day (2026-12-07): it opened the app and started the
   bot at 09:10 ET on the first attempt (verified through the status), checked it every 5 minutes through the session,
   and stopped and closed it at 16:10 ET once idle (verified). The renderer was 313 MB after the start and 460 MB just
   before the close; closing the app released it. Recovery from a real crash or a PC restart hasn't happened during a
@@ -224,7 +223,7 @@ Report security problems privately through
 | Problem | What to do |
 |---|---|
 | "This folder is incomplete (missing: ...)" | The ZIP wasn't fully extracted. Extract the whole ZIP again (install step 5) and run `Setup.cmd` from the new folder. |
-| Setup says the bot's path is NOT SET, or Activity says "Trade Secrets.exe was not found" | Open the Trade Secrets copy you use, double-click `Setup.cmd` again, then close Trade Secrets. A renamed file: see [Advanced](#advanced) (`-ExePath`). |
+| Setup says the bot's path is NOT SET, or Activity says "Trade Secrets.exe was not found" | Open the Trade Secrets copy you use and double-click `Setup.cmd` again. Then, during market hours, click **Start bot** in the control window; outside market hours, close Trade Secrets instead. A renamed file: see [Advanced](#advanced) (`-ExePath`). |
 | "Another Trade Secrets scheduler task exists" | Another copy of the controller is installed. Double-click `Uninstall.cmd` in that copy's folder, then run `Setup.cmd` again. If that folder no longer exists, see [Advanced](#advanced) (`-ReplaceExisting`). |
 | "The scheduler isn't installed" | Double-click `Setup.cmd` in the controller's folder. |
 | "The scheduler hasn't run in the last 15 minutes" or "disabled in Task Scheduler" | Double-click `Setup.cmd` in the installed folder to repair it. |
@@ -320,7 +319,7 @@ Running from a clone of this repository works the same way as the release: the r
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1
 ```
 
-GitHub Actions runs the tests and builds the package on every push; pushing a `vX.Y.Z` tag publishes a release.
+GitHub Actions runs the tests and builds the package on every pull request and every push to main; pushing a `vX.Y.Z` tag publishes a release.
 Measured on my PC, the control window uses about 190 MB of RAM while open. Each 5-minute scheduler run takes under a
 second and then exits.
 </details>
