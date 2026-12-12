@@ -9,6 +9,8 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-12
+
 ### Changed
 - README rewritten for first-time users: a download link and screenshot at the top, step-by-step installation with
   ordinary Windows actions (no PowerShell needed), plain-English VirusTotal, fingerprint and Windows-warning
@@ -17,6 +19,11 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 - Settings screenshot re-rendered with the 1.0.1 version label (no other screenshot changed).
 
 ### Fixed
+- **The bot starts and stops again** (broken in 1.0.1). Trade Secrets runs as two processes of the same file (a
+  launcher and the app with the window); 1.0.1 counted processes instead of running copies, so it refused every Start
+  and Stop ("the Start button wasn't found"; the bot did not start on 2026-12-11). The controller now counts copies:
+  a launcher and the app it started are one copy, and a genuinely separate second copy is still refused. Verified on
+  the real app (open, Start, Stop and close) and covered by new tests.
 - Setup no longer tells you to turn on automatic scheduling when an update kept it on.
 
 ### Security
@@ -124,6 +131,7 @@ is replaced by `src/VERSION`.
 | 2026-12-10 | `d282988` | Control window: refinement pass |
 | 2026-12-10 | `3b21227` | Own taskbar button and icon instead of PowerShell's |
 
-[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.2
 [1.0.1]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.1
 [1.0.0]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.0
