@@ -10,8 +10,12 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 ## [Unreleased]
 
 ### Changed
-- **Market status at the top.** The main window now opens with the market's status: open or closed, and when it next
-  closes or opens (for example "Closes at 4:00 PM ET" or "Opens Mon 9:30 AM ET"), including early closes and holidays.
+- **A tidier main window.** Same look, better placement:
+  - The time of the next start or shutdown now sits beside the countdown.
+  - The market's status heads the timeline: open or closed, and when it next closes or opens (for example "Closes at
+    4:00 PM ET" or "Opens Mon 9:30 AM ET"), including early closes and holidays.
+  - The memory bar now spans the full width.
+  - Settings moved to the bottom right.
 - **An earlier shutdown deadline: 5:00 PM ET instead of 7:00 PM.** The bot is still shut down at 4:10 PM ET (10 minutes
   after an early close) once it isn't handling an alert or trade. If it's still busy at the deadline, it's never
   stopped: it's left running and you're notified, now two hours sooner. On early-close days the deadline moves earlier

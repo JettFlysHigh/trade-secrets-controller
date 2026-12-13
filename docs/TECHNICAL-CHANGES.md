@@ -23,9 +23,13 @@ shutdown deadline (below).
   the countdown's tooltip. Settings help mentions the early-close shift; activity and notification texts say
   "shutdown deadline".
 
-### Market status line
-- `Get-TsMarketStatus` (open/closed, early-close or holiday note, next close or next open within 14 days) feeds a new
-  row above the status cards; the old Market row under the buttons is removed. `Get-TsMarketText` is unchanged.
+### Main window layout (placement only; same components, styles and colours)
+- Order: status cards; countdown with its ET time (semibold) and qualifier ("When idle", local time) right-aligned
+  (`NextSide`; without a countdown the text spans the row); divider; timeline headed by the market status; legend;
+  buttons; memory (label and value, full-width bar with the same markers); last activity; Activity left, Settings right.
+- `Get-TsMarketStatus` (open/closed, early-close or holiday note, next close or next open within 14 days) feeds the
+  timeline header; the old Market row under the buttons is removed. `Get-TsMarketText` is unchanged.
+- The strip spans the content width (`$StripW` 324 -> 340).
 
 
 ### Memory usage row
