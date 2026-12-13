@@ -9,7 +9,26 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+### Added
+- **Updates from inside the controller.** Settings has a new **Updates** section: your version, any newer version,
+  **Check for updates**, and links to the GitHub page and the latest release (release notes, downloads and checksums,
+  if you'd rather check or download it yourself).
+  - **Download update** downloads the new version from the official GitHub release, shows its progress and checks its
+    SHA-256 checksum against the one published with the release. Only a matching download is kept: it's extracted into
+    its own folder, ready for you to run `Setup.cmd`. **Open folder** takes you there. A download that doesn't match is
+    deleted. The checksum proves the file is intact and unchanged; it doesn't by itself prove the software is safe.
+  - Nothing is installed automatically, running scripts are never replaced and the bot is never interrupted. Your
+    settings and activity history are kept when you run Setup.
+  - **Update notifications** (on by default, can be turned off in Settings): once a day the controller asks GitHub
+    whether a newer stable version exists, when the control window opens or from the existing scheduled task. A new
+    version shows a small **Update available** link next to Settings, and one Windows notification per version;
+    clicking either opens Settings > Updates. No account, token or personal information is sent. Failed checks stay
+    quiet and are retried later.
+
 ### Changed
+- **Clearer Settings names.** "No starts after" is now **Latest start time**, "Wait after the close" is **Shutdown
+  delay** and "Restart when memory is high" is **Automatic memory restart**, with shorter descriptions. The layout is
+  unchanged.
 - **A tidier main window.** Same look, better placement:
   - The time of the next start or shutdown now sits beside the countdown.
   - The market's status heads the timeline: open or closed, and when it next closes or opens (for example "Closes at
@@ -20,8 +39,8 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
   after an early close) once it isn't handling an alert or trade. If it's still busy at the deadline, it's never
   stopped: it's left running and you're notified, now two hours sooner. On early-close days the deadline moves earlier
   by the same amount (2:00 PM ET after a 1:00 PM close). **Existing installations keep their current deadline**; to
-  use the new one, choose 5:00 PM in **Settings** > **Shutdown deadline**. A wait after the close of 30 minutes or more
-  needs a later deadline, and Settings says so.
+  use the new one, choose 5:00 PM in **Settings** > **Shutdown deadline**. A shutdown delay of 30 minutes or more needs
+  a later deadline, and Settings says so.
 - **A simpler countdown.** The shutdown countdown no longer repeats the deadline ("until 7:00 PM"); hover over it to see
   the deadline.
 - **A clearer memory display.** "Page memory" is now called **Memory usage**, and the small text under the bar is gone.
@@ -31,7 +50,7 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 - **Technical details moved to Settings.** The "…" button on the main window is now **Technical details**, at the
   bottom of Settings next to the version. It opens the same troubleshooting information, including **Copy**.
 
-Developers: the technical details of this release are in [docs/TECHNICAL-CHANGES.md](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/docs/TECHNICAL-CHANGES.md#103---unreleased).
+Developers: the technical details of this release are in [docs/TECHNICAL-CHANGES.md](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/docs/TECHNICAL-CHANGES.md#110---unreleased).
 
 ## [1.0.2] - 2026-12-12
 

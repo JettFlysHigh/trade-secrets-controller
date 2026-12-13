@@ -85,6 +85,7 @@ $script:TsConfigDefaults = [ordered]@{
   maxStartAttemptsPerDay     = 3          # automatic start attempts per day (09:10, 09:15, 09:20 by default)
   memoryRestartDuringSession = $false     # restart during market hours when the renderer is too large (off: the daily close limits the buildup)
   memoryRestartLimitMB       = 4000
+  updateNotifications        = $true      # check GitHub for a newer version once a day and notify (never installs anything)
   extraHolidays              = @()        # 'yyyy-MM-dd' NYSE closures the built-in rules miss
   extraEarlyCloses           = @()        # 'yyyy-MM-dd' 13:00 ET closes the built-in rules miss
   taskPath                   = '\TradeSecretsController\'
@@ -105,9 +106,9 @@ function Test-TsConfig($c) {
   # Returns a list of problems (empty = valid).
   $p = @()
   # Messages name the setting as the control window shows it, with the config.json key in brackets.
-  $name = @{ launchAtET = 'Automatic start time'; lastLaunchAtET = 'Latest automatic start'; closeGiveUpAtET = 'Shutdown deadline'
+  $name = @{ launchAtET = 'Automatic start time'; lastLaunchAtET = 'Latest start time'; closeGiveUpAtET = 'Shutdown deadline'
     closeAfterMinutes = 'Shutdown delay'; maxLaunchesPerDay = 'Daily launch limit'; maxStartAttemptsPerDay = 'Daily start attempt limit'
-    memoryRestartLimitMB = 'Memory restart limit'; enabled = 'Automatic scheduling'; memoryRestartDuringSession = 'Memory-triggered restarts' }
+    memoryRestartLimitMB = 'Memory restart limit'; enabled = 'Automatic scheduling'; memoryRestartDuringSession = 'Automatic memory restart'; updateNotifications = 'Update notifications' }
   $n = { param($k) "$($name[$k]) [$k]" }
   foreach ($k in 'launchAtET', 'lastLaunchAtET', 'closeGiveUpAtET') { if ("$($c.$k)" -notmatch '^([01]\d|2[0-3]):[0-5]\d$') { $p += "$(& $n $k) must be a 24-hour time like 09:10" } }
   foreach ($k in 'closeAfterMinutes', 'maxLaunchesPerDay', 'maxStartAttemptsPerDay', 'memoryRestartLimitMB') {
@@ -116,13 +117,13 @@ function Test-TsConfig($c) {
   if ($p.Count -eq 0) {
     if ([int]$c.maxLaunchesPerDay -gt 10 -or [int]$c.maxStartAttemptsPerDay -gt 10) { $p += 'The daily launch and start attempt limits must be 10 or less' }
     if ([int]$c.closeAfterMinutes -gt 180) { $p += "$(& $n 'closeAfterMinutes') must be 180 minutes or less" }
-    if ($c.launchAtET -ge $c.lastLaunchAtET) { $p += 'The automatic start time must be before the latest automatic start' }
+    if ($c.launchAtET -ge $c.lastLaunchAtET) { $p += 'The start time must be before the latest start time' }
     $cut = ConvertTo-TsTime ([datetime]::Today) $c.closeGiveUpAtET
-    if ($cut -le [datetime]::Today.AddHours(16).AddMinutes([int]$c.closeAfterMinutes + 30)) { $p += 'The shutdown deadline must be more than 30 minutes after 4:00 PM plus the wait after the close. Choose a later deadline or a shorter wait' }
+    if ($cut -le [datetime]::Today.AddHours(16).AddMinutes([int]$c.closeAfterMinutes + 30)) { $p += 'The shutdown deadline must be more than 30 minutes after 4:00 PM plus the shutdown delay. Choose a later deadline or a shorter delay' }
   }
   if ($c.pausedUntil) { $t = [datetime]::MinValue; if (-not [datetime]::TryParse("$($c.pausedUntil)", [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$t)) { $p += "pausedUntil '$($c.pausedUntil)' isn't a date and time" } }
   if ($c.overrideDate -and "$($c.overrideDate)" -notmatch '^\d{4}-\d{2}-\d{2}$') { $p += "overrideDate '$($c.overrideDate)' isn't a yyyy-MM-dd date" }
-  foreach ($k in 'enabled', 'memoryRestartDuringSession') { if ($c.$k -isnot [bool]) { $p += "$(& $n $k) must be true or false" } }
+  foreach ($k in 'enabled', 'memoryRestartDuringSession', 'updateNotifications') { if ($c.$k -isnot [bool]) { $p += "$(& $n $k) must be true or false" } }
   foreach ($d in @($c.extraHolidays) + @($c.extraEarlyCloses)) { if ("$d" -notmatch '^\d{4}-\d{2}-\d{2}$') { $p += "'$d' isn't a yyyy-MM-dd date" } }
   # The task location must be the controller's own one-level folder (never \ or a Windows folder such as \Microsoft\...).
   if (-not (Test-TsTaskLocation $c.taskPath $c.taskName)) { $p += "taskPath/taskName must be a single folder like \TradeSecretsController\ and a plain name (letters, digits, spaces, . _ - ( ))" }
@@ -348,14 +349,15 @@ function Get-TsStatusOwnerPid {
 function Get-TsCrashLogTimes { @(Get-ChildItem "$env:APPDATA\Trade Secrets\logs\crash_logs" -File -ErrorAction SilentlyContinue | ForEach-Object LastWriteTime) }
 function Get-TsBootTimeET { ConvertTo-TsET (Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime).LastBootUpTime }
 function Invoke-TsLaunch([string]$Exe) { Assert-TsLive 'launch'; Start-Process -FilePath $Exe -WorkingDirectory (Split-Path $Exe) }
-function Send-TsToast([string]$Title, [string]$Body) {
+function Send-TsToast([string]$Title, [string]$Body, [string]$Launch) {
   Assert-TsLive 'toast'
   try {
     [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
     [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
     $esc = { param($s) [Security.SecurityElement]::Escape($s) }
     $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-    $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$(& $esc $Title)</text><text>$(& $esc $Body)</text></binding></visual></toast>")
+    $act = if ($Launch) { " activationType='protocol' launch='$(& $esc $Launch)'" } else { '' }
+    $xml.LoadXml("<toast$act><visual><binding template='ToastGeneric'><text>$(& $esc $Title)</text><text>$(& $esc $Body)</text></binding></visual></toast>")
     $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
     [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
   } catch { }
@@ -574,6 +576,177 @@ function Stop-TsBot([switch]$Close, [switch]$Force) {
   if (-not (Invoke-TsButton 'Close window')) { [void](Close-TsWindow) }
   if (Wait-TsCondition { -not @(Get-TsBotProcesses) } 90) { return (& $done $true 'closed' 'stopped and closed (verified)') }
   & $done $false 'still-open' "Trade Secrets didn't close within 90 seconds"
+}
+
+# ---------- updates ----------
+# Checks this repository's GitHub releases for a newer stable version (automatically at most once a day, when the
+# control window opens or from the scheduled task; or when you click Check for updates), and on request downloads that
+# release's ZIP and SHA256SUMS.txt, verifies the checksum and extracts it into its own folder. It never installs
+# anything: you run Setup.cmd. Requests carry no account, token or personal data; nothing is sent about you or your PC.
+$script:TsRepo = 'JettFlysHigh/trade-secrets-controller'
+$script:TsRepoUrl = "https://github.com/$TsRepo"
+$script:TsUpdateFile = Join-Path $TsRoot 'update.json'
+$script:TsUpdateUri = 'tradesecretscontrol:updates'   # opens Settings > Updates (registered by install.ps1; used by the toast)
+
+function Invoke-TsHttp([string]$Url, [string]$OutFile, [long]$MaxBytes = 1MB, $Progress) {
+  # One HTTPS GET to GitHub. Returns the body as text, or saves it to OutFile (reporting progress in $Progress, a
+  # synchronized hashtable, which can also cancel it). Only https; the final address must still be GitHub's.
+  if ($Url -notmatch '^https://(api\.)?github\.com/') { throw "not a GitHub address: $Url" }
+  Assert-TsLive 'http'
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $r = [Net.HttpWebRequest]::Create($Url); $r.UserAgent = "TradeSecretsController/$TsVersion (+$TsRepoUrl)"
+  $r.Timeout = 20000; $r.ReadWriteTimeout = 30000; $r.AllowAutoRedirect = $true; $r.MaximumAutomaticRedirections = 5
+  $r.Accept = if ($OutFile) { 'application/octet-stream' } else { 'application/vnd.github+json' }
+  try { $resp = $r.GetResponse() }
+  catch [Net.WebException] {   # keep the HTTP status (403/429 = rate limit, 404 = no release) for Get-TsUpdateError
+    $x = New-Object Exception("GitHub request failed: $($_.Exception.Status)", $_.Exception)
+    $x.Data['HttpStatus'] = $(if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }); throw $x
+  }
+  try {
+    $u = $resp.ResponseUri
+    if ($u.Scheme -ne 'https' -or -not ($u.Host -in 'github.com', 'api.github.com' -or $u.Host -like '*.githubusercontent.com')) { throw "the download was redirected outside GitHub ($($u.Host))" }
+    if ($resp.ContentLength -gt $MaxBytes) { throw 'the file is larger than expected' }
+    $in = $resp.GetResponseStream()
+    $out = if ($OutFile) { [IO.File]::Open($OutFile, 'Create', 'Write', 'None') } else { New-Object IO.MemoryStream }
+    try {
+      $buf = New-Object byte[] 65536; $total = 0L
+      while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+        $total += $n; if ($total -gt $MaxBytes) { throw 'the file is larger than expected' }
+        $out.Write($buf, 0, $n)
+        if ($Progress) { $Progress.Received = $total; if ($Progress.Cancel) { throw 'cancelled' } }
+      }
+      if (-not $OutFile) { [Text.Encoding]::UTF8.GetString($out.ToArray()) }
+    } finally { $out.Dispose(); $in.Dispose() }
+  } finally { $resp.Dispose() }
+}
+function Get-TsUpdateError($err) {
+  # A short, plain-English reason for a failed check or download.
+  $e = if ($err -is [Management.Automation.ErrorRecord]) { $err.Exception } else { $err }
+  for ($x = $e; $x; $x = $x.InnerException) { if ($x.Data.Contains('HttpStatus')) { $e = $x; break } }
+  if ($e.Data.Contains('HttpStatus')) {
+    $code = [int]$e.Data['HttpStatus']
+    if ($code -in 403, 429) { return 'GitHub is limiting requests right now. Try again in an hour.' }
+    if ($code -eq 404) { return 'No published release was found on GitHub.' }
+    if ($code) { return "GitHub answered with an error ($code). Try again later." }
+    return "Couldn't reach GitHub. Check your internet connection and try again."
+  }
+  $m = "$($e.Message)"
+  if ($m -eq 'cancelled') { return 'The download was cancelled.' }
+  if ($m -match 'ConvertFrom-Json|Invalid JSON|primitive') { return "GitHub's answer couldn't be read. Try again later." }
+  $m.Substring(0, 1).ToUpper() + $m.Substring(1).TrimEnd('.') + '.'
+}
+function Compare-TsVersion([string]$A, [string]$B) {
+  # Semantic x.y.z comparison: -1, 0 or 1. Anything that isn't x.y.z counts as older than every real version.
+  $p = { param($v) if ("$v" -match '^\d+\.\d+\.\d+$') { [version]$v } else { [version]'0.0.0' } }
+  (& $p $A).CompareTo((& $p $B))
+}
+function ConvertFrom-TsRelease($r) {
+  # Accepts GitHub's "latest release" answer only if it is a published, stable release of this repository whose ZIP and
+  # SHA256SUMS.txt are this repository's own release files. Returns what the update needs, or throws.
+  if (-not $r -or $r.draft -or $r.prerelease) { throw 'the latest release is not a stable release' }
+  if ("$($r.tag_name)" -notmatch '^v(\d+\.\d+\.\d+)$') { throw "the latest release has an unexpected name ('$($r.tag_name)')" }
+  $v = $Matches[1]
+  if ("$($r.html_url)" -ne "$TsRepoUrl/releases/tag/v$v") { throw 'the release is not in the official repository' }
+  $asset = { param($name, $max)
+    $a = @($r.assets | Where-Object { $_.name -eq $name })
+    if ($a.Count -ne 1) { throw "the release has no $name" }
+    if ("$($a[0].browser_download_url)" -ne "$TsRepoUrl/releases/download/v$v/$name") { throw "$name is not a file of the official release" }
+    if ([long]$a[0].size -le 0 -or [long]$a[0].size -gt $max) { throw "$name has an unexpected size" }
+    $a[0] }
+  $z = & $asset "TradeSecretsController-$v.zip" 20MB; $s = & $asset 'SHA256SUMS.txt' 64KB
+  [pscustomobject]@{ version = $v; page = "$TsRepoUrl/releases/tag/v$v"; zipName = $z.name; zipUrl = $z.browser_download_url; zipSize = [long]$z.size
+    sumsUrl = $s.browser_download_url; sumsSize = [long]$s.size }
+}
+function Get-TsUpdateInfo {
+  $u = try { Read-TsJson $TsUpdateFile } catch { $null }
+  [pscustomobject]@{ checkedAt = $u.checkedAt; nextCheckAt = $u.nextCheckAt; latest = $u.latest; error = $u.error; notified = $u.notified }
+}
+function Get-TsUpdateStatus {
+  # What the windows show. Available = the newer release (or $null).
+  $u = Get-TsUpdateInfo
+  $avail = if ($u.latest -and (Compare-TsVersion $u.latest.version $TsVersion) -gt 0) { $u.latest }
+  [pscustomobject]@{ Current = $TsVersion; Available = $avail; Latest = $u.latest; CheckedAt = $(if ($u.checkedAt) { [datetime]$u.checkedAt }); Error = $u.error }
+}
+function Invoke-TsUpdateCheck([switch]$IfDue, [switch]$Notify, [datetime]$Now = (Get-Date)) {
+  # -IfDue: only when update notifications are on and the last check is 24 hours old (6 hours after a failed one).
+  # -Notify: a Windows notification, once per new version, when update notifications are on.
+  $c = try { Get-TsConfig } catch { ConvertTo-TsConfig $null }
+  $u = Get-TsUpdateInfo
+  if ($IfDue -and (-not $c.updateNotifications -or ($u.nextCheckAt -and $Now -lt [datetime]$u.nextCheckAt))) { return }
+  try {
+    $u.latest = ConvertFrom-TsRelease (Invoke-TsHttp "https://api.github.com/repos/$TsRepo/releases/latest" | ConvertFrom-Json)
+    $u.error = $null; $u.nextCheckAt = $Now.AddHours(24).ToString('s')
+  } catch { $u.error = Get-TsUpdateError $_; $u.nextCheckAt = $Now.AddHours(6).ToString('s') }
+  $u.checkedAt = $Now.ToString('s')
+  $new = $u.latest -and (Compare-TsVersion $u.latest.version $TsVersion) -gt 0
+  if ($Notify -and $c.updateNotifications -and $new -and $u.notified -ne $u.latest.version) {
+    $u.notified = $u.latest.version
+    Write-TsLog "UPDATE version $($u.latest.version) is available"
+    Send-TsToast 'Trade Secrets Controller update' "Version $($u.latest.version) is available. Click to open Settings and download it." -Launch $TsUpdateUri
+  }
+  Write-TsJson $TsUpdateFile $u
+  Get-TsUpdateStatus
+}
+function Expand-TsUpdate([string]$Zip, [string]$Dest, [string]$Name) {
+  # Extracts a verified release ZIP into Dest\Name (its own new folder; never over an existing one) and returns that
+  # folder. Every entry must sit inside the ZIP's one top folder, so nothing can be written anywhere else.
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $target = Join-Path $Dest $Name
+  if (Test-Path -LiteralPath $target) {
+    $have = try { ([IO.File]::ReadAllText((Join-Path $target 'VERSION'))).Trim() } catch { '' }
+    if ("$Name" -eq "TradeSecretsController-$have" -and (Test-Path -LiteralPath (Join-Path $target 'Setup.cmd'))) { return $target }   # already there
+    throw "A folder named $Name already exists in $Dest. Rename or delete it, then try again."
+  }
+  New-Item -ItemType Directory -Force $Dest | Out-Null
+  $tmp = Join-Path $Dest "$Name.download-$([guid]::NewGuid().ToString('N').Substring(0, 6))"
+  $z = [IO.Compression.ZipFile]::OpenRead($Zip)
+  try {
+    foreach ($e in $z.Entries) {
+      $rel = $e.FullName -replace '\\', '/'
+      if (-not $rel.StartsWith("$Name/") -or $rel -match '(^|/)\.\.(/|$)|:') { throw 'The update file has an unexpected layout, so it was not extracted.' }
+      $rest = $rel.Substring($Name.Length + 1); if (-not $rest) { continue }
+      $out = Join-Path $tmp ($rest -replace '/', '\')
+      if ($rel.EndsWith('/')) { New-Item -ItemType Directory -Force $out | Out-Null; continue }
+      New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+      [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $out, $false)
+    }
+  } catch { $z.Dispose(); Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue; throw }
+  $z.Dispose()
+  if (-not (Test-Path -LiteralPath (Join-Path $tmp 'Setup.cmd'))) { Remove-Item -LiteralPath $tmp -Recurse -Force; throw 'The update file is incomplete (no Setup.cmd), so it was not used.' }
+  Rename-Item -LiteralPath $tmp -NewName $Name
+  $target
+}
+function Save-TsUpdate($Release, $Progress, [string]$Dest = $(if ($env:TSC_UPDATE_DIR) { $env:TSC_UPDATE_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs' })) {
+  # Downloads the release ZIP and SHA256SUMS.txt, checks the ZIP's SHA-256 against the published one and only then
+  # extracts it (Expand-TsUpdate). Returns the new folder. On any problem nothing unverified is kept, and the error
+  # explains it in plain English. The checksum proves the file is exactly the one published with the release; it does
+  # not by itself prove that the software is safe.
+  $name = "TradeSecretsController-$($Release.version)"
+  $dir = Join-Path $TsRoot 'updates'; New-Item -ItemType Directory -Force $dir | Out-Null
+  Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+  $zip = Join-Path $dir "$name.zip"; $part = "$zip.part"
+  if ($Progress) { $Progress.Total = [long]$Release.zipSize; $Progress.Received = 0L; $Progress.Step = 'download' }
+  try {
+    $sums = Invoke-TsHttp $Release.sumsUrl -MaxBytes 64KB
+    $want = @("$sums" -split "`r?`n" | ForEach-Object { if ($_ -match "^([0-9a-fA-F]{64}) [ *]$([regex]::Escape("$name.zip"))\s*$") { $Matches[1].ToUpperInvariant() } })
+    if ($want.Count -ne 1) { throw "The release's SHA256SUMS.txt doesn't list $name.zip, so the download can't be verified." }
+    Invoke-TsHttp $Release.zipUrl -OutFile $part -MaxBytes ([long]$Release.zipSize) -Progress $Progress | Out-Null
+    if ((Get-Item -LiteralPath $part).Length -ne [long]$Release.zipSize) { throw 'The download was incomplete. Try again.' }
+    if ($Progress) { $Progress.Step = 'verify' }
+    $have = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($have -ne $want[0]) {
+      Write-TsLog "UPDATE checksum mismatch for $name.zip (expected $($want[0]), got $have)"
+      throw "The download didn't pass verification: its SHA-256 checksum doesn't match the one published with the release. It was deleted and nothing was installed."
+    }
+    Move-Item -LiteralPath $part -Destination $zip -Force
+  } catch {
+    Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+    throw (Get-TsUpdateError $_)
+  }
+  if ($Progress) { $Progress.Step = 'extract' }
+  $folder = Expand-TsUpdate $zip $Dest $name
+  Write-TsLog "UPDATE downloaded and verified version $($Release.version) (SHA-256 $have) into $folder"
+  $folder
 }
 
 # ---------- scheduler ----------
@@ -970,7 +1143,7 @@ function Get-TsUiData([switch]$Fresh) {
   if (-not $procs) { $TsUiCache.Renderer = $null }
   $view = Get-TsView -Config $c -ConfigError $cfgErr -State $s -Processes $procs -Status $st -Renderer $TsUiCache.Renderer -Task $TsUiCache.Task -Now $now
   [pscustomobject]@{ Now = $now; Config = $c; ConfigError = $cfgErr; State = $s; Processes = $procs; Status = $st
-    Renderer = $TsUiCache.Renderer; Task = $TsUiCache.Task; View = $view }
+    Renderer = $TsUiCache.Renderer; Task = $TsUiCache.Task; View = $view; Update = (Get-TsUpdateStatus) }
 }
 function New-TsTaskDefinition([string]$Dir) {
   # The scheduled task: every 5 minutes anchored at local midnight, so ticks land on :00/:05/:10 and the default
@@ -1024,6 +1197,12 @@ function Find-TsSchedulerTasks {
       if ($dir) { [pscustomobject]@{ TaskPath = $t.TaskPath; TaskName = $t.TaskName; Folder = $dir; State = "$($t.State)"; Execute = $a.Execute }; break }
     }
   }
+}
+function Get-TsLinkKey {
+  # The per-user "tradesecretscontrol:" link that update notifications open. Installer tests (TSC_SHORTCUT_DIR) skip it.
+  if ($env:TSC_LINK_KEY) { return $env:TSC_LINK_KEY }
+  if ($env:TSC_SHORTCUT_DIR) { return $null }
+  'HKCU:\Software\Classes\tradesecretscontrol'
 }
 function Get-TsShortcutDirs {
   if ($env:TSC_SHORTCUT_DIR) { return @($env:TSC_SHORTCUT_DIR) }

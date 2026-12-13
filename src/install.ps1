@@ -166,5 +166,17 @@ foreach ($s in $lnkPlan) {
   try { . (Join-Path $PSScriptRoot 'app-id.ps1'); Set-ShortcutAppId $s.Path 'TradeSecretsController.Control' } catch { "  (couldn't set the taskbar ID: $($_.Exception.Message))" }
   "shortcut: $($s.Path)"
 }
+
+# ---- 6. the "tradesecretscontrol:" link: clicking an update notification opens Settings > Updates ----
+# Per-user (HKCU\Software\Classes), no administrator rights. It only opens the control window; it takes no input.
+$lk = Get-TsLinkKey
+if ($lk) {
+  try {
+    New-Item -Path "$lk\shell\open\command" -Force | Out-Null
+    Set-Item -LiteralPath $lk -Value 'URL:Trade Secrets Control'; New-ItemProperty -LiteralPath $lk -Name 'URL Protocol' -Value '' -Force | Out-Null
+    Set-Item -LiteralPath "$lk\shell\open\command" -Value "`"$($def.Shortcut.Target)`" $($def.Shortcut.Arguments) -Open Updates"
+    "notification link: tradesecretscontrol: (opens Settings > Updates)"
+  } catch { "  (couldn't register the notification link: $($_.Exception.Message))" }
+}
 if ($c.enabled) { "Done (version $version). Automatic scheduling is on." }
 else { "Done (version $version). Open `"Trade Secrets Control`" and turn on automatic scheduling." }

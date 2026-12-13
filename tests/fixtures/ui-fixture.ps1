@@ -3,6 +3,7 @@
 # process, status endpoint or scheduled task is read. Scenario values come from $env:TSC_FIXTURE (a JSON file).
 $fx = Get-Content $env:TSC_FIXTURE -Raw | ConvertFrom-Json
 $script:FxNow = [datetime]$fx.now
+$script:FxUpdate = $fx.update   # optional simulated Settings > Updates state (phase, received/total, error, folder)
 function Get-TsNowET { $script:FxNow }
 function ConvertTo-TsLocal([datetime]$et) { $et }   # render as if the PC were on Eastern Time (no local time zone in screenshots)
 function Get-TsBotProcesses { @(if ($fx.running) { [pscustomobject]@{ Id = 4242; Path = 'C:\Apps\Trade Secrets.exe'; HasWindow = $true; Handle = [IntPtr]1 } }) }

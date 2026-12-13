@@ -106,15 +106,19 @@ Good to know:
 **Market closed**<br>
 <img src="screenshots/closed.png" width="320" alt="Market closed">
 
-**Settings** (the installed version and **Technical details** are at the bottom)<br>
+**Settings** (updates, the installed version and **Technical details** are at the bottom)<br>
 <img src="screenshots/settings.png" width="320" alt="Settings">
+
+**A new version is available** (the link next to Settings, and Settings > Updates)<br>
+<img src="screenshots/update-available.png" width="320" alt="Update available"> <img src="screenshots/settings-update.png" width="320" alt="Settings with an update available">
 
 **Activity**<br>
 <img src="screenshots/activity.png" width="320" alt="Activity">
 
 Also: [holiday](screenshots/holiday.png) · [early close](screenshots/early-close.png) ·
 [starting](screenshots/starting.png) · [stopping](screenshots/stopping.png) ·
-[high memory](screenshots/memory-high.png) · [problem](screenshots/error.png). The screenshots are rendered from the
+[high memory](screenshots/memory-high.png) · [problem](screenshots/error.png) ·
+[downloading an update](screenshots/settings-downloading.png) · [update verified](screenshots/settings-verified.png). The screenshots are rendered from the
 real control window code with simulated data, so no real account appears.
 </details>
 
@@ -123,9 +127,13 @@ real control window code with simulated data, so no real account appears.
 Your settings and activity log are kept in every case unless you delete them. **Close the Trade Secrets Control
 window first** (only one can be open at a time, so an old one would stay in front).
 
-- **Update:** download the new ZIP and repeat steps 3 to 6 of [Install](#install). The new version gets its own
-  folder; Setup moves the scheduler and the shortcuts to it (it never makes duplicates). Once the new version works
-  (its number is shown at the bottom of **Settings**), delete the old folder.
+- **Update (easiest):** when a new version is out, **Update available** appears next to **Settings** (and you get one
+  Windows notification). Click it, then **Download update**. The controller downloads it from the official release,
+  checks it, and puts it in its own folder. Click **Open folder**, close the Trade Secrets Control window, and
+  double-click **`Setup.cmd`**. You can also click **Check for updates** in Settings at any time.
+- **Update (by hand):** download the new ZIP and repeat steps 3 to 6 of [Install](#install). Either way, the new
+  version gets its own folder; Setup moves the scheduler and the shortcuts to it (it never makes duplicates). Once the
+  new version works (its number is shown at the bottom of **Settings**), you can delete the old folder.
 - **Repair:** double-click `Setup.cmd` again in the installed folder.
 - **Roll back:** double-click `Setup.cmd` in the previous version's folder (or download that version's ZIP from the
   [list of all releases](https://github.com/JettFlysHigh/trade-secrets-controller/releases), extract it the same way and
@@ -184,9 +192,10 @@ please [report it](SECURITY.md) instead.
 | **Bot status** | Requests `http://127.0.0.1:5671/api/status` on your own PC and uses only the `started` and `current_action` fields, and only when the port's listener belongs to the bot's own process tree (read from Windows' TCP listener table). The response also contains the bot's log messages, which can contain account details: they're received but never used, stored or logged. `current_action` (for example "Waiting for Monitor Alerts") does appear in the activity log. |
 | **Processes and system** | The Windows process list (ids, parents and names), command lines of WebView2 processes only (to find the bot's page renderer and its memory use), the PC's boot time, and the file times in Trade Secrets' own crash-log folder (`%APPDATA%\Trade Secrets\logs\crash_logs`, to notice a crash); never their contents. |
 | **Scheduled task** | One task in your own Task Scheduler folder (`\TradeSecretsController\`), every 5 minutes while you're signed in. |
-| **Files** | Its settings, state and activity log in `%LOCALAPPDATA%\TradeSecretsController` (or next to the scripts in portable mode), plus Start menu and desktop shortcuts. |
-| **Network** | None beyond the local status request above. No downloads, no updates fetched, no analytics, **no telemetry**. |
-| **Notifications** | Windows toast notifications on your PC only. |
+| **Files** | Its settings, state, activity log and last update check (`update.json`) in `%LOCALAPPDATA%\TradeSecretsController` (or next to the scripts in portable mode), plus Start menu and desktop shortcuts and a per-user `tradesecretscontrol:` link (so clicking an update notification opens Settings). A downloaded update goes in that folder's `updates` subfolder and is extracted to `%LOCALAPPDATA%\Programs\TradeSecretsController-<version>`. |
+| **Network** | Besides the local status request above, only GitHub, for updates: with **Update notifications** on (the default), about once a day it asks GitHub's public API for this repository's latest release (`api.github.com`); when you click **Download update** it downloads that release's ZIP and `SHA256SUMS.txt` from GitHub. No account, token, cookies or information about you or your PC are sent; GitHub sees your IP address, as with any visit. Turn **Update notifications** off in Settings to stop the automatic check (**Check for updates** then asks only when you click it). No analytics, **no telemetry**. |
+| **Updates** | Never installed automatically. A download is kept only if its SHA-256 checksum matches the one published with the release; that shows the file is intact and unchanged, not that the software is safe, so you can also review the release notes and checksums on GitHub yourself. |
+| **Notifications** | Windows toast notifications on your PC only (including one per new version, if update notifications are on). |
 
 Report security problems privately through
 [GitHub Security Advisories](https://github.com/JettFlysHigh/trade-secrets-controller/security/advisories/new); see
@@ -260,6 +269,8 @@ an old copy's scripts (portable mode) are copied to the data folder, and the old
 - A Windows scheduled task, `\TradeSecretsController\Trade Secrets scheduler`, that runs a quick check every 5 minutes
   while you're signed in. It runs as your user with normal rights and opens no window.
 - `Trade Secrets Control` shortcuts in the Start menu (All apps) and on the desktop.
+- A per-user `tradesecretscontrol:` link (in your own registry, no administrator rights) so that clicking an update
+  notification opens Settings > Updates. Uninstall removes it.
 - Settings, state and the activity log (`controller.log`) in `%LOCALAPPDATA%\TradeSecretsController`, or next to the
   scripts if a `config.json` is already there ("portable" mode).
 
@@ -269,9 +280,9 @@ directly under `C:\`). If you remove the task, double-click `Setup.cmd` again to
 
 <details><summary>All settings (config.json)</summary>
 
-**Settings** in the control window has the start time, the latest automatic start, the wait after the close, the
-shutdown deadline and the optional memory-triggered restart (off by default). All times are Eastern. The installed
-version and **Technical details** are at the bottom.
+**Settings** in the control window has the start time, the latest start time, the shutdown delay, the shutdown
+deadline, the optional automatic memory restart (off by default) and update notifications (on by default). All times
+are Eastern. Updates, the installed version and **Technical details** are at the bottom.
 
 Everything is stored in `config.json` in the data folder: `%LOCALAPPDATA%\TradeSecretsController` (paste that into
 File Explorer's address bar), or the controller's own folder in portable mode. **Technical details** (in Settings) and
@@ -281,10 +292,11 @@ File Explorer's address bar), or the controller's own folder in portable mode. *
 | Key | Default | Meaning |
 |---|---|---|
 | `exePath` | found by Setup | Full path of the bot's `.exe` |
-| `launchAtET` / `lastLaunchAtET` | `09:10` / `15:30` | Automatic start time, and no automatic (re)starts after this |
-| `closeAfterMinutes` / `closeGiveUpAtET` | `10` / `17:00` | Wait after the close, and the shutdown deadline (set for a 4:00 PM close; on early-close days it moves earlier by the same amount) |
+| `launchAtET` / `lastLaunchAtET` | `09:10` / `15:30` | Start time, and the latest start time (no automatic (re)starts after it) |
+| `closeAfterMinutes` / `closeGiveUpAtET` | `10` / `17:00` | Shutdown delay after the close, and the shutdown deadline (set for a 4:00 PM close; on early-close days it moves earlier by the same amount) |
 | `maxLaunchesPerDay` / `maxStartAttemptsPerDay` | `3` / `3` | Daily limits (no restart loops) |
-| `memoryRestartDuringSession` / `memoryRestartLimitMB` | `false` / `4000` | Optional restart while idle during market hours when the page memory is above the limit |
+| `memoryRestartDuringSession` / `memoryRestartLimitMB` | `false` / `4000` | Automatic memory restart: optional restart while idle during market hours when the memory usage is above the limit |
+| `updateNotifications` | `true` | Check GitHub for a newer version once a day and notify you (never installs anything) |
 | `extraHolidays` / `extraEarlyCloses` | `[]` | `yyyy-MM-dd` NYSE closures or 13:00 ET closes the built-in calendar misses |
 | `taskPath` / `taskName` | `\TradeSecretsController\` / `Trade Secrets scheduler` | Where the scheduled task lives (run Setup again after changing them) |
 

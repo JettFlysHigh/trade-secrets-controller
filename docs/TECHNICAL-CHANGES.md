@@ -3,10 +3,45 @@
 Implementation notes for developers and reviewers. The user-facing summary of each release is in
 [CHANGELOG.md](../CHANGELOG.md) and on the GitHub release page; the full history is in the pull requests and commits.
 
-## 1.0.3 - Unreleased
+## 1.1.0 - Unreleased
 
-Memory monitoring, the restart thresholds, idle checks and button presses are unchanged. One scheduling change: the
-shutdown deadline (below).
+Minor version: adds update checking and downloading. Memory monitoring, the restart thresholds, idle checks and
+button presses are unchanged. One scheduling change: the shutdown deadline (below).
+
+### Updates (ts-common `# ---------- updates ----------`)
+- `Invoke-TsUpdateCheck`: one unauthenticated GET of `api.github.com/repos/JettFlysHigh/trade-secrets-controller/releases/latest`
+  (GitHub's latest *published, non-prerelease* release). `-IfDue`: only with `updateNotifications` on and when
+  `nextCheckAt` has passed (24 h after a check, 6 h after a failed one), so at most a few requests a day per PC, far below
+  the 60/hour anonymous limit. Called by `ts-scheduler.ps1` after each tick, outside the operation lock and never fatal,
+  and by the control window on open in a background runspace. State in `update.json` (data folder).
+- `ConvertFrom-TsRelease` accepts only `draft=false`, `prerelease=false`, tag `vX.Y.Z`, `html_url` of this repository,
+  and exactly one `TradeSecretsController-X.Y.Z.zip` and one `SHA256SUMS.txt` whose `browser_download_url` is this
+  repository's own release URL, with sane sizes (ZIP <= 20 MB). `Compare-TsVersion` compares numerically.
+- `Invoke-TsHttp`: https only, URL must be github.com/api.github.com, final address after redirects must be github.com
+  or `*.githubusercontent.com` (GitHub's release file hosts); size cap, timeouts, TLS 1.2, a User-Agent naming the
+  project URL; no token, cookies or personal data. HTTP status kept for messages (403/429 = rate limit, 404).
+- `Save-TsUpdate`: SHA256SUMS.txt first, then the ZIP to `updates\*.part` with progress (synchronized hashtable; closing
+  Settings cancels), exact size check, SHA-256 compare; on mismatch or any error the partial file is deleted and the
+  reason logged. Only then `Expand-TsUpdate` extracts to `%LOCALAPPDATA%\Programs\TradeSecretsController-X.Y.Z` via a
+  temporary sibling folder, refusing entries outside the ZIP's top folder (`..`, absolute paths) and never writing over
+  an existing folder (same version with `Setup.cmd` is reused). Downloaded this way the files carry no
+  "downloaded from the internet" mark, so Setup doesn't warn; the checksum stands in for README's manual unblock step.
+- Notification: `Send-TsToast -Launch tradesecretscontrol:updates` (protocol activation), once per version
+  (`update.json.notified`). `install.ps1` registers that per-user link (HKCU\Software\Classes, no admin) to run the
+  control window with `-Open Updates`; the command takes no input from the link. A running window picks the request up
+  through `open-settings.txt`. `uninstall.ps1` removes the link when it points to its copy.
+- UI: main window `BtnUpdate` (Quiet style, focus colour) beside Settings when `Get-TsUpdateStatus` reports a newer
+  version; Settings > Updates (`Initialize-UpdateSection`, `Show-UpdState`): status, Check/Download/Open folder button,
+  progress bar (memory-bar style), install steps, GitHub/latest release links. Check failures appear only there.
+- Tests: version comparison; release validation (draft, prerelease, tag, foreign repo, missing/oversized assets); once
+  per day and per version; notifications off; offline, rate limit, invalid answer; verified download and extraction;
+  checksum mismatch, missing checksum, truncated and failed downloads, path traversal, existing folder; https/GitHub-only
+  URLs in the real downloader. Screenshots: `update-available`, `settings-update`, `settings-downloading`,
+  `settings-verified` (and `settings-failed` for the clipping check).
+
+### Settings wording
+- "No starts after" -> "Latest start time", "Wait after the close" -> "Shutdown delay", "Restart when memory is high" ->
+  "Automatic memory restart"; validation messages use the same names. Layout and controls unchanged.
 
 ### Shutdown deadline
 - Default `closeGiveUpAtET` 19:00 -> 17:00. No technical or trading reason for 19:00 was found: reaching the deadline
@@ -18,7 +53,7 @@ shutdown deadline (below).
 - Stored configurations keep their value (an explicit 19:00 is indistinguishable from a chosen one), so upgrades don't
   change behaviour; the release notes say how to switch.
 - The existing rule (deadline > 16:00 + `closeAfterMinutes` + 30 min) now limits the wait after the close to 29 minutes
-  with the default deadline; its message names the Settings labels.
+  with the default deadline (shutdown delay); its message names the Settings labels.
 - Countdown: " · when idle, until <deadline>" -> " · when idle"; the deadline (today's, shifted on early closes) is in
   the countdown's tooltip. Settings help mentions the early-close shift; activity and notification texts say
   "shutdown deadline".

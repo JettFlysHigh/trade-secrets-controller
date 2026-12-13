@@ -39,7 +39,7 @@ I don't expect you to use my approach or my UI.
 |---|---|---|
 | Automatic scheduling | off | Opt-in |
 | Automatic start time | 09:10 ET | 20 minutes before the open |
-| Latest automatic start | 15:30 ET | No automatic starts late in the day; 30 min before an early close at the latest |
+| Latest start time | 15:30 ET | No automatic starts late in the day; 30 min before an early close at the latest |
 | Start attempts | 3, five minutes apart | Then notify |
 | Shutdown delay after market close | 10 min | 16:10 ET, or 13:10 ET on early-close days |
 | Shutdown deadline | 17:00 ET (14:00 on early-close days) | If still busy, leave it running and notify. Earlier by the same amount as an early close |

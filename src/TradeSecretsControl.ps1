@@ -8,8 +8,9 @@
 #
 # Documentation screenshots: -SnapshotPath out.png [-SnapshotScale 1.25] [-Fixture fixture.ps1] renders this exact
 # window off-screen with data from a fixture (which replaces the bot-facing functions) and exits.
+# -Open Updates (used by the update notification) opens Settings at its Updates section, also in an already open window.
 param([string]$SnapshotPath, [double]$SnapshotScale = 1.0, [string]$Fixture,
-      [ValidateSet('Main', 'Settings', 'Activity', 'Details')][string]$SnapshotWindow = 'Main')
+      [ValidateSet('Main', 'Settings', 'Activity', 'Details')][string]$SnapshotWindow = 'Main', [ValidateSet('', 'Updates')][string]$Open = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
 . "$PSScriptRoot\ts-common.ps1"
@@ -33,6 +34,7 @@ public static class TscWin {
 if (-not $Snapshot) {
   $script:UiLock = Enter-TsLock 'ui'
   if (-not $UiLock) {
+    if ($Open) { try { [IO.File]::WriteAllText((Join-Path $TsRoot 'open-settings.txt'), $Open) } catch { } }   # the open window picks it up
     $h = [TscWin]::FindWindow($null, 'Trade Secrets Control')
     if ($h -ne [IntPtr]::Zero) { [void][TscWin]::ShowWindow($h, 9); [void][TscWin]::SetForegroundWindow($h) }
     exit 0
@@ -485,9 +487,14 @@ $mainXaml = @"
           <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE81C;" Margin="0,1,7,0" VerticalAlignment="Center"/><AccessText Text="_Activity" VerticalAlignment="Center"/></StackPanel>
         </Button>
       </StackPanel>
-      <Button x:Name="BtnSettings" Style="{StaticResource Quiet}" HorizontalAlignment="Right" AutomationProperties.Name="Settings">
-        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE713;" Margin="0,1,7,0" VerticalAlignment="Center"/><AccessText Text="S_ettings" VerticalAlignment="Center"/></StackPanel>
-      </Button>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="BtnUpdate" Style="{StaticResource Quiet}" Visibility="Collapsed" AutomationProperties.Name="Update available, open Settings">
+          <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="$($Theme.Focus)" Margin="0,1,7,0" VerticalAlignment="Center"/><TextBlock Text="Update available" Foreground="$($Theme.Focus)" VerticalAlignment="Center"/></StackPanel>
+        </Button>
+        <Button x:Name="BtnSettings" Style="{StaticResource Quiet}" AutomationProperties.Name="Settings">
+          <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE713;" Margin="0,1,7,0" VerticalAlignment="Center"/><AccessText Text="S_ettings" VerticalAlignment="Center"/></StackPanel>
+        </Button>
+      </StackPanel>
     </Grid>
   </StackPanel>
 </Window>
@@ -497,7 +504,7 @@ $script:E = @{}
 foreach ($n in 'BotDot', 'StatusTitle', 'StatusSub', 'SchedDot', 'SchedValue', 'SchedSub', 'Banner', 'BannerIcon', 'BannerText', 'NextLabel', 'NextCountdown', 'NextValue', 'NextSub', 'NextSide',
   'Strip', 'StripSession', 'StripAuto', 'StripTail', 'StripNow', 'MemLabel', 'LegMarketSw', 'LegMarketName', 'LegMarket', 'LegBotSw', 'LegBotName', 'LegBot', 'ClosedNote', 'BtnLast', 'BtnBot', 'BtnBotIcon', 'BtnBotText', 'BtnPause', 'BtnPauseIcon', 'BtnPauseText',
   'MsgPanel', 'MsgText', 'MsgButtons', 'MsgConfirm', 'MsgCancel', 'MarketValue', 'MarketSub', 'MarketDot', 'MarketNote', 'MarketRow', 'MemoryBar', 'MemoryValue', 'MemoryTrack', 'MemFill', 'MemRest', 'MemoryOff', 'LastValue', 'LastWhen',
-  'BtnActivity', 'BtnSettings') { $E[$n] = $W.FindName($n) }
+  'BtnActivity', 'BtnSettings', 'BtnUpdate') { $E[$n] = $W.FindName($n) }
 [Windows.Automation.AutomationProperties]::SetName($E.StatusTitle, 'Bot status')
 [Windows.Automation.AutomationProperties]::SetName($E.SchedValue, 'Scheduling')
 [Windows.Automation.AutomationProperties]::SetName($E.NextCountdown, 'Time until the next automatic action')
@@ -565,6 +572,9 @@ function Set-Strip($v) {
 }
 function Update-View($data) {
   $script:Data = $data; $v = $data.View
+  $up = $data.Update.Available
+  $E.BtnUpdate.Visibility = if ($up) { 'Visible' } else { 'Collapsed' }
+  $E.BtnUpdate.ToolTip = if ($up) { "Version $($up.version) is available (you have $TsVersion). Open Settings to download it." } else { $null }
   # Bot cell
   $E.BotDot.Fill = Get-ToneBrush $v.StatusTone; $E.StatusTitle.Text = if ($v.StatusTitle -eq 'Status unavailable') { 'Not responding' } else { $v.StatusTitle }
   $E.StatusSub.Text = if ($v.StatusTitle -eq 'Status unavailable') { 'Open, but not answering' } else { $v.StatusSub }; $E.StatusSub.Visibility = if ($v.StatusSub) { 'Visible' } else { 'Collapsed' }
@@ -818,7 +828,7 @@ function Get-LocalHint([string]$hhmm) {
     if ($l -ne $et) { return $l.ToString('h:mm tt', [Globalization.CultureInfo]::GetCultureInfo('en-US')) + ' your time' } } catch { }
   ''
 }
-function Show-Settings([switch]$NoDialog) {
+function Show-Settings([switch]$NoDialog, [switch]$Updates) {
   $c = try { Get-TsConfig } catch { ConvertTo-TsConfig $null }
   $row = { param($name, $label, $help, $control)
 @"
@@ -843,17 +853,51 @@ function Show-Settings([switch]$NoDialog) {
       <StackPanel><TextBlock Text="Start and stop automatically" FontSize="13"/><TextBlock Text="On trading days only" FontSize="11.5" Foreground="$($Theme.Text3)" Margin="0,2,0,0"/></StackPanel>
     </CheckBox>
 $(& $row 'Launch' 'Start time' '' '<ComboBox x:Name="Launch" Grid.Column="1" AutomationProperties.Name="Start time, ET"/>')
-$(& $row 'LastLaunch' 'No starts after' 'No automatic starts or restarts after this time' '<ComboBox x:Name="LastLaunch" Grid.Column="1" AutomationProperties.Name="Latest start, ET"/>')
+$(& $row 'LastLaunch' 'Latest start time' 'No automatic starts or restarts after this' '<ComboBox x:Name="LastLaunch" Grid.Column="1" AutomationProperties.Name="Latest start, ET"/>')
 
     <TextBlock Style="{StaticResource Section}" Text="Shutdown"/>
-$(& $row 'CloseAfter' 'Wait after the close' 'Then stop once the bot is idle, never during an alert or trade' '<ComboBox x:Name="CloseAfter" Grid.Column="1" AutomationProperties.Name="Stop after the close, minutes"/>')
-$(& $row 'GiveUp' 'Shutdown deadline' 'Still busy by then? It keeps running and you are notified. Earlier on early-close days.' '<ComboBox x:Name="GiveUp" Grid.Column="1" AutomationProperties.Name="Stop trying at, ET"/>')
+$(& $row 'CloseAfter' 'Shutdown delay' 'After the market closes. It stops only when no alert or trade is running.' '<ComboBox x:Name="CloseAfter" Grid.Column="1" AutomationProperties.Name="Stop after the close, minutes"/>')
+$(& $row 'GiveUp' 'Shutdown deadline' 'Still busy then? It stays on and you''re notified. Earlier on early-close days.' '<ComboBox x:Name="GiveUp" Grid.Column="1" AutomationProperties.Name="Stop trying at, ET"/>')
 
     <TextBlock Style="{StaticResource Section}" Text="Memory"/>
-    <CheckBox x:Name="MemRestart" Margin="0,4,0,0" AutomationProperties.Name="Restart when memory is high during trading hours">
-      <StackPanel><TextBlock Text="Restart when memory is high" FontSize="13"/>
+    <CheckBox x:Name="MemRestart" Margin="0,4,0,0" AutomationProperties.Name="Automatic memory restart">
+      <StackPanel><TextBlock Text="Automatic memory restart" FontSize="13"/>
         <TextBlock x:Name="MemHelp" FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
     </CheckBox>
+
+    <TextBlock x:Name="UpdSection" Style="{StaticResource Section}" Text="Updates"/>
+    <CheckBox x:Name="UpdNotify" Margin="0,4,0,0" AutomationProperties.Name="Update notifications">
+      <StackPanel><TextBlock Text="Update notifications" FontSize="13"/>
+        <TextBlock Text="Checks GitHub once a day and tells you when a new version is out. Nothing is installed automatically." FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+    </CheckBox>
+    <Grid Margin="0,10,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+        <TextBlock x:Name="UpdTitle" FontSize="13" TextWrapping="Wrap"/>
+        <TextBlock x:Name="UpdSub" FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0"/>
+      </StackPanel>
+      <Button x:Name="UpdAction" Grid.Column="1" Style="{StaticResource Secondary}" MinWidth="124" VerticalAlignment="Center"><AccessText x:Name="UpdActionText"/></Button>
+    </Grid>
+    <Grid x:Name="UpdProgressRow" Margin="0,10,0,0" Visibility="Collapsed">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Grid Height="4" VerticalAlignment="Center">
+        <Grid.ColumnDefinitions><ColumnDefinition x:Name="UpdFill" Width="0*"/><ColumnDefinition x:Name="UpdRest" Width="1*"/></Grid.ColumnDefinitions>
+        <Rectangle Grid.ColumnSpan="2" RadiusX="2" RadiusY="2" Fill="$($Theme.SubtleHover)"/>
+        <Rectangle RadiusX="2" RadiusY="2" Fill="$($Theme.Accent)"/>
+      </Grid>
+      <TextBlock x:Name="UpdPercent" Grid.Column="1" FontSize="11.5" Foreground="$($Theme.Text2)" Margin="10,0,0,0" MinWidth="34" TextAlignment="Right"/>
+    </Grid>
+    <TextBlock x:Name="UpdSteps" FontSize="12" Foreground="$($Theme.Text2)" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+    <StackPanel Orientation="Horizontal" Margin="-15.5,4,0,0">
+      <Button x:Name="UpdRepo" Style="{StaticResource Quiet}" Height="26" FontSize="11.5" AutomationProperties.Name="Open the GitHub page"
+        ToolTip="The project's page on GitHub: source code, documentation and security information">
+        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE71B;" Margin="0,1,6,0" VerticalAlignment="Center"/><TextBlock Text="GitHub page" VerticalAlignment="Center"/></StackPanel>
+      </Button>
+      <Button x:Name="UpdNotes" Style="{StaticResource Quiet}" Height="26" FontSize="11.5" Margin="-12,0,0,0" AutomationProperties.Name="Open the latest release"
+        ToolTip="Release notes, downloads and SHA-256 checksums, to check or download it yourself">
+        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE8A5;" Margin="0,1,6,0" VerticalAlignment="Center"/><TextBlock Text="Latest release" VerticalAlignment="Center"/></StackPanel>
+      </Button>
+    </StackPanel>
 
     <TextBlock x:Name="Error" FontSize="12.5" Foreground="$($Theme.Fail)" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
     <Grid Margin="0,18,0,0">
@@ -873,31 +917,114 @@ $(& $row 'GiveUp' 'Shutdown deadline' 'Still busy by then? It keeps running and 
 </Window>
 "@
   $sw = New-TscWindow $x; $f = @{}
-  foreach ($n in 'Enabled', 'Launch', 'LaunchHelp', 'LastLaunch', 'CloseAfter', 'GiveUp', 'MemRestart', 'MemHelp', 'Error', 'Save', 'Cancel', 'Details') { $f[$n] = $sw.FindName($n) }
+  foreach ($n in 'Enabled', 'Launch', 'LaunchHelp', 'LastLaunch', 'CloseAfter', 'GiveUp', 'MemRestart', 'MemHelp', 'Error', 'Save', 'Cancel', 'Details',
+    'UpdSection', 'UpdNotify', 'UpdTitle', 'UpdSub', 'UpdAction', 'UpdActionText', 'UpdProgressRow', 'UpdFill', 'UpdRest', 'UpdPercent', 'UpdSteps', 'UpdRepo', 'UpdNotes') { $f[$n] = $sw.FindName($n) }
   $f.Details.Add_Click({ Show-Details -Owner $script:Sw })
-  $f.Enabled.IsChecked = [bool]$c.enabled; $f.MemRestart.IsChecked = [bool]$c.memoryRestartDuringSession
+  $f.Enabled.IsChecked = [bool]$c.enabled; $f.MemRestart.IsChecked = [bool]$c.memoryRestartDuringSession; $f.UpdNotify.IsChecked = [bool]$c.updateNotifications
   Set-ComboItems $f.Launch (New-TimeItems '04:00' '16:00' $c.launchAtET) $c.launchAtET
   Set-ComboItems $f.LastLaunch (New-TimeItems '04:00' '16:00' $c.lastLaunchAtET) $c.lastLaunchAtET
   Set-ComboItems $f.GiveUp (New-TimeItems '16:00' '23:55' $c.closeGiveUpAtET) $c.closeGiveUpAtET
   $mins = [Collections.Generic.List[int]]@(0, 5, 10, 15, 20, 30, 45, 60); if (-not $mins.Contains([int]$c.closeAfterMinutes)) { $mins.Add([int]$c.closeAfterMinutes); $mins.Sort() }
   $mi = foreach ($m in $mins) { $it = New-Object Windows.Controls.ComboBoxItem; $it.Content = $(if ($m -eq 0) { 'Right away' } else { "$m minutes" }); $it.Tag = "$m"; $it }
   Set-ComboItems $f.CloseAfter $mi "$($c.closeAfterMinutes)"
-  $f.MemHelp.Text = "Off by default: the daily shutdown clears memory. When on, it restarts only while idle, above {0:N0} MB." -f [int]$c.memoryRestartLimitMB
+  $f.MemHelp.Text = "Restarts the bot during market hours above {0:N0} MB, only when idle. Usually not needed: the daily shutdown clears memory." -f [int]$c.memoryRestartLimitMB
   $script:Sf = $f; $script:Sw = $sw
+  Initialize-UpdateSection $f $sw $Updates
   $hint = { $h = Get-LocalHint "$($script:Sf.Launch.SelectedItem.Tag)"; $script:Sf.LaunchHelp.Text = $h; $script:Sf.LaunchHelp.Visibility = $(if ($h) { 'Visible' } else { 'Collapsed' }) }
   & $hint; $f.Launch.Add_SelectionChanged($hint)
   $f.Save.Add_Click({
     $f = $script:Sf; $sw = $script:Sw
-    $vals = @{ en = [bool]$f.Enabled.IsChecked; l = "$($f.Launch.SelectedItem.Tag)"; ll = "$($f.LastLaunch.SelectedItem.Tag)"; ca = "$($f.CloseAfter.SelectedItem.Tag)"; g = "$($f.GiveUp.SelectedItem.Tag)"; m = [bool]$f.MemRestart.IsChecked }
+    $vals = @{ u = [bool]$f.UpdNotify.IsChecked; en = [bool]$f.Enabled.IsChecked; l = "$($f.Launch.SelectedItem.Tag)"; ll = "$($f.LastLaunch.SelectedItem.Tag)"; ca = "$($f.CloseAfter.SelectedItem.Tag)"; g = "$($f.GiveUp.SelectedItem.Tag)"; m = [bool]$f.MemRestart.IsChecked }
     try {
       [void](Update-TsConfig { param($cfg)
-        $cfg.enabled = $vals.en; $cfg.launchAtET = $vals.l; $cfg.lastLaunchAtET = $vals.ll; $cfg.closeGiveUpAtET = $vals.g; $cfg.memoryRestartDuringSession = $vals.m
-        $n = 0; if (-not [int]::TryParse($vals.ca, [ref]$n)) { throw 'Choose how long to wait after the close' }; $cfg.closeAfterMinutes = $n })
+        $cfg.updateNotifications = $vals.u; $cfg.enabled = $vals.en; $cfg.launchAtET = $vals.l; $cfg.lastLaunchAtET = $vals.ll; $cfg.closeGiveUpAtET = $vals.g; $cfg.memoryRestartDuringSession = $vals.m
+        $n = 0; if (-not [int]::TryParse($vals.ca, [ref]$n)) { throw 'Choose a shutdown delay' }; $cfg.closeAfterMinutes = $n })
       $sw.DialogResult = $true
     } catch { $f.Error.Text = ($_.Exception.Message -replace '^invalid settings: ', ''); $f.Error.Visibility = 'Visible' }
   })
   if ($NoDialog) { return $sw }
   $sw.Owner = $W; if ($sw.ShowDialog()) { Show-Message 'Settings saved.' 'ok'; Start-Refresh -Fresh }
+}
+# ---------- Settings > Updates ----------
+# Check and download run in a background runspace (the window never freezes); a timer shows progress. Closing Settings
+# cancels a download. Nothing is installed: a verified download is extracted into its own folder and you run Setup.cmd.
+function Initialize-UpdateSection($f, $sw, [bool]$Focus) {
+  $script:Upd = @{ Status = $(try { Get-TsUpdateStatus } catch { $null }); Phase = $null; Error = $null; Folder = $null; Job = $null; Handle = $null
+    P = [hashtable]::Synchronized(@{ Received = 0L; Total = 0L; Step = ''; Cancel = $false }) }
+  if ($Snapshot -and $script:FxUpdate) {   # documentation screenshots: a simulated update state
+    $fu = $script:FxUpdate; $Upd.Phase = $fu.phase; $Upd.Error = $fu.error; $Upd.Folder = $fu.folder
+    $Upd.P.Total = [long]$fu.total; $Upd.P.Received = [long]$fu.received; $Upd.P.Step = "$($fu.step)"
+  }
+  $f.UpdRepo.Add_Click({ Start-Process $TsRepoUrl })
+  $f.UpdNotes.Add_Click({ Start-Process $(if ($script:Upd.Status.Latest.page) { $script:Upd.Status.Latest.page } else { "$TsRepoUrl/releases/latest" }) })
+  $f.UpdAction.Add_Click({
+    $u = $script:Upd
+    switch (Get-UpdPhase) {
+      'available' { Start-UpdJob 'download' }
+      'failed' { if ($u.Status.Available) { Start-UpdJob 'download' } else { Start-UpdJob 'check' } }
+      'ready' { Start-Process explorer.exe "/select,`"$(Join-Path $u.Folder 'Setup.cmd')`"" }
+      default { Start-UpdJob 'check' }
+    }
+  })
+  $t = New-Object Windows.Threading.DispatcherTimer; $t.Interval = [TimeSpan]::FromMilliseconds(150); $script:UpdTimer = $t
+  $t.Add_Tick({ Receive-UpdJob })
+  $sw.Add_Closed({ $script:Upd.P.Cancel = $true; $script:UpdTimer.Stop() })
+  Show-UpdState
+  if ($Focus) { $sw.Add_ContentRendered({ $script:Sf.UpdAction.Focus() | Out-Null; $script:Sf.UpdSection.BringIntoView() }) }
+}
+function Get-UpdPhase { $u = $script:Upd; if ($u.Phase) { $u.Phase } elseif ($u.Status.Available) { 'available' } else { 'idle' } }
+function Start-UpdJob([string]$Kind) {
+  $u = $script:Upd; $u.Error = $null; $u.P.Cancel = $false; $u.P.Received = 0L; $u.P.Step = ''
+  $u.Phase = if ($Kind -eq 'check') { 'checking' } else { 'downloading' }
+  $ps = [powershell]::Create()
+  $body = if ($Kind -eq 'check') { 'Invoke-TsUpdateCheck' } else { 'Save-TsUpdate $R $P' }
+  [void]$ps.AddScript("param(`$R, `$P) . '$($PSScriptRoot -replace "'", "''")\ts-common.ps1'; $body").AddArgument($u.Status.Available).AddArgument($u.P)
+  $u.Job = $ps; $u.Kind = $Kind; $u.Handle = $ps.BeginInvoke(); $script:UpdTimer.Start(); Show-UpdState
+}
+function Receive-UpdJob {
+  $u = $script:Upd
+  if ($u.Handle -and $u.Handle.IsCompleted) {
+    $script:UpdTimer.Stop()
+    try {
+      $r = @($u.Job.EndInvoke($u.Handle))
+      if ($u.Job.Streams.Error.Count) { throw $u.Job.Streams.Error[0].Exception }
+      if ($u.Kind -eq 'check') { $u.Status = Get-TsUpdateStatus; $u.Phase = $null; if ($u.Status.Error) { $u.Phase = 'checkfailed' } }
+      else { $u.Folder = "$($r[-1])"; $u.Phase = 'ready' }
+    } catch {
+      $m = "$($_.Exception.Message)"; if ($_.Exception.InnerException) { $m = "$($_.Exception.InnerException.Message)" }
+      $u.Error = $m -replace '^Exception calling "EndInvoke" with "1" argument\(s\): "|"$', ''; $u.Phase = if ($u.Kind -eq 'check') { 'checkfailed' } else { 'failed' }
+    } finally { $u.Job.Dispose(); $u.Job = $null; $u.Handle = $null }
+  }
+  Show-UpdState
+}
+function Show-UpdState {
+  $f = $script:Sf; $u = $script:Upd; $s = $u.Status; $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US'); $phase = Get-UpdPhase
+  $av = $s.Available; $when = ''
+  if ($s.CheckedAt) { $d = [datetime]$s.CheckedAt; $when = if ($d.Date -eq (Get-Date).Date) { 'today at ' + $d.ToString('h:mm tt', $ci) } else { $d.ToString('MMM d, h:mm tt', $ci) } }
+  $title = "Version $TsVersion"; $sub = ''; $btn = 'Check for _updates'; $primary = $false; $busy = $false; $tone = $Theme.Text; $steps = ''
+  switch ($phase) {
+    'idle' { if ($s.CheckedAt -and -not $s.Error) { $title = "You have the latest version ($TsVersion)"; $sub = "Last checked $when" } elseif ($s.Error) { $sub = "Last check $when didn't work: $($s.Error)" } else { $sub = 'Not checked yet' } }
+    'checking' { $sub = 'Checking GitHub…'; $btn = 'Checking…'; $busy = $true }
+    'checkfailed' { $sub = "Couldn't check: $(if ($u.Error) { $u.Error } else { $s.Error })"; $btn = 'Try _again' }
+    'available' { $title = "Version $($av.version) is available"; $sub = "You have $TsVersion. See what's new under Latest release."; $btn = '_Download update'; $primary = $true }
+    'downloading' { $title = "Downloading version $($av.version)…"; $btn = 'Downloading…'; $busy = $true
+      $sub = switch ($u.P.Step) { 'verify' { 'Checking the SHA-256 checksum…' } 'extract' { 'Verified. Extracting…' } default { 'From the official GitHub release' } } }
+    'ready' { $title = "Version $($av.version) is downloaded and verified"; $tone = $Theme.Ok; $btn = '_Open folder'; $primary = $true
+      $sub = 'Its SHA-256 checksum matches the published one, so the file is intact and unchanged. (That doesn''t prove the software is safe.)'
+      $steps = "To install it: close Trade Secrets Control, then double-click Setup.cmd in the folder that opens. Your settings and activity history are kept, and the bot isn't affected." }
+    'failed' { $title = 'The update wasn''t installed'; $tone = $Theme.Fail; $sub = $u.Error; $btn = 'Try _again'; $primary = $true }
+  }
+  $f.UpdTitle.Text = $title; $f.UpdTitle.Foreground = Get-Brush $tone; $f.UpdSub.Text = $sub; $f.UpdSub.Visibility = if ($sub) { 'Visible' } else { 'Collapsed' }
+  $f.UpdActionText.Text = $btn; $f.UpdAction.IsEnabled = -not $busy
+  $f.UpdAction.Style = $script:Sw.FindResource($(if ($primary) { 'Primary' } else { 'Secondary' }))
+  [Windows.Automation.AutomationProperties]::SetName($f.UpdAction, ($btn -replace '_', ''))
+  $f.UpdSteps.Text = $steps; $f.UpdSteps.Visibility = if ($steps) { 'Visible' } else { 'Collapsed' }
+  $f.UpdProgressRow.Visibility = if ($phase -eq 'downloading') { 'Visible' } else { 'Collapsed' }
+  if ($phase -eq 'downloading') {
+    $tot = [math]::Max([double]$u.P.Total, 1); $pct = [math]::Min(100, [math]::Floor(100 * [double]$u.P.Received / $tot))
+    $f.UpdFill.Width = New-Object Windows.GridLength($pct, 'Star'); $f.UpdRest.Width = New-Object Windows.GridLength((100 - $pct), 'Star')
+    $f.UpdPercent.Text = "$pct %"; [Windows.Automation.AutomationProperties]::SetName($f.UpdProgressRow, "Download $pct percent")
+  }
 }
 function Show-Activity([switch]$NoDialog) {
   $s = Get-TsState -ReadOnly; $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US'); $today = (Get-TsNowET).Date
@@ -1007,6 +1134,7 @@ function Show-Details([switch]$NoDialog, $Owner = $W) {
   $dw.Owner = $Owner; [void]$dw.ShowDialog()
 }
 $E.BtnSettings.Add_Click({ Show-Settings })
+$E.BtnUpdate.Add_Click({ Show-Settings -Updates })
 $E.BtnActivity.Add_Click({ Show-Activity })
 $E.BtnLast.Add_Click({ Show-Activity })
 
@@ -1054,11 +1182,32 @@ if ($Snapshot) {
 $fast = New-Object Windows.Threading.DispatcherTimer; $fast.Interval = [TimeSpan]::FromMilliseconds(250)
 $fast.Add_Tick({ Receive-Refresh; Receive-Operation })
 $slow = New-Object Windows.Threading.DispatcherTimer; $slow.Interval = [TimeSpan]::FromSeconds(5)
-$slow.Add_Tick({ Start-Refresh })
+$slow.Add_Tick({
+  Start-Refresh
+  # A click on the update notification while this window is open (see -Open): show Settings > Updates.
+  $req = Join-Path $TsRoot 'open-settings.txt'
+  if ((Test-Path -LiteralPath $req) -and $W.OwnedWindows.Count -eq 0) {
+    Remove-Item -LiteralPath $req -Force -ErrorAction SilentlyContinue
+    [void][TscWin]::ShowWindow((New-Object Windows.Interop.WindowInteropHelper $W).Handle, 9); $W.Activate() | Out-Null; Show-Settings -Updates
+  }
+})
+# The automatic update check (at most once a day, only with update notifications on) runs in the background; the
+# indicator appears with the next refresh. Its failures are kept for Settings, never shown here.
+$script:UpdBg = $null
+function Start-UpdateCheck {
+  $script:UpdBg = [powershell]::Create()
+  [void]$UpdBg.AddScript(". '$($PSScriptRoot -replace "'", "''")\ts-common.ps1'; [void](Invoke-TsUpdateCheck -IfDue)")
+  [void]$UpdBg.BeginInvoke()
+}
 $clock = New-Object Windows.Threading.DispatcherTimer; $clock.Interval = [TimeSpan]::FromSeconds(1)
 $clock.Add_Tick({ Update-Countdown })
-$W.Add_Loaded({ Start-Refresh -Fresh; $fast.Start(); $slow.Start(); $clock.Start(); $E.BtnBot.Focus() | Out-Null })
-$W.Add_Closed({ $fast.Stop(); $slow.Stop(); $clock.Stop(); if ($Bg) { $Bg.Dispose() }; Exit-TsLock $UiLock })
+$W.Add_Loaded({
+  Start-Refresh -Fresh; $fast.Start(); $slow.Start(); $clock.Start(); $E.BtnBot.Focus() | Out-Null
+  try { Start-UpdateCheck } catch { }
+})
+# Opened by the update notification (-Open Updates): show Settings > Updates once the window is on screen.
+$W.Add_ContentRendered({ if ($Open -and -not $script:OpenDone) { $script:OpenDone = $true; Show-Settings -Updates } })
+$W.Add_Closed({ $fast.Stop(); $slow.Stop(); $clock.Stop(); if ($Bg) { $Bg.Dispose() }; if ($UpdBg) { $UpdBg.Dispose() }; Exit-TsLock $UiLock })
 # initial placeholder so nothing flashes empty
 $E.StatusTitle.Text = 'Checking…'; $E.BotDot.Fill = Get-ToneBrush 'neutral'; $E.MemoryValue.Text = '—'; $E.BtnBot.IsEnabled = $false; $E.BtnBotText.Text = 'Start bot'; $E.BtnPauseText.Text = 'Pause schedule'
 Set-WindowAppId $W 'TradeSecretsController.Control'
