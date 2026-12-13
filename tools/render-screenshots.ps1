@@ -2,6 +2,8 @@
 # (tests/fixtures/ui-fixture.ps1), at 100 %, 125 % and 150 % scaling, and reports any clipped text.
 # Nothing real is read or changed: each scenario uses its own temporary data folder and the fixture replaces every
 # bot-facing function. Usage (Windows PowerShell):  powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\render-screenshots.ps1
+# The README's top image, screenshots/running-large.png, is the 'running' scenario at 150 % (-KeepScaled writes it as
+# running@150.png; it is renamed because some viewers mishandle '@' in file names).
 param([string]$OutDir = (Join-Path $PSScriptRoot '..\screenshots'), [double[]]$Scales = @(1.0, 1.25, 1.5), [switch]$KeepScaled, [switch]$PassThru)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
