@@ -9,6 +9,16 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+### Changed
+- **A clearer memory display.** "Page memory" is now called **Memory usage**, and the small text under the bar is gone.
+  The bar, its colors and its two marks are unchanged. Hover over the row for a plain-English explanation: it measures
+  the Trade Secrets page inside the bot (not the whole app), when the value counts as high, where the restart limit is,
+  and whether automatic memory restarts are on.
+- **Technical details moved to Settings.** The "…" button on the main window is now **Technical details**, at the
+  bottom of Settings next to the version. It opens the same troubleshooting information, including **Copy**.
+
+Developers: the technical details of this release are in [docs/TECHNICAL-CHANGES.md](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/docs/TECHNICAL-CHANGES.md#103---unreleased).
+
 ## [1.0.2] - 2026-12-12
 
 Install over 1.0.1 as usual: your settings and automatic schedule are kept.

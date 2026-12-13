@@ -3,6 +3,30 @@
 Implementation notes for developers and reviewers. The user-facing summary of each release is in
 [CHANGELOG.md](../CHANGELOG.md) and on the GitHub release page; the full history is in the pull requests and commits.
 
+## 1.0.3 - Unreleased
+
+Display changes only: memory monitoring, the restart thresholds, scheduling and button presses are unchanged.
+
+### Memory usage row
+- Label renamed; the caption row (`MemCaption`) is removed. Bar, band colors and the two markers (75 % of the limit and
+  the limit, on a scale of 125 % of the limit) are unchanged.
+- The tooltip text comes from `Get-TsMemoryTip` (ts-common), built from the configured `memoryRestartLimitMB`, the
+  UI's high band (75 % of it) and `memoryRestartDuringSession`. When restarts are on, it lists the real conditions of
+  the scheduler's restart step: owned bot, idle, before `lastLaunchAtET`, within the daily launch and start limits.
+- One wrapped `ToolTip` (max 320 px, shown 30 s) on the label, bar, value and "Not running" text; the same text is the
+  UI Automation help text for screen readers.
+
+### Technical details
+- The main window's details button (`BtnDetails`, glyph E712) is removed. Settings has a **Technical details** button
+  (Info glyph E946, access key T) under the version; it opens the unchanged details window with Settings as its owner.
+  The window title is now "Technical details".
+
+### Tests
+- `Get-TsMemoryTip` thresholds and on/off wording; a source check that the button moved and the caption is gone.
+- Snapshot output now includes the memory tooltip, help text and show duration, which the render test checks.
+- `tools/render-screenshots.ps1` also renders the details window at 100/125/150 % for the clipping check
+  (`checkOnly`: not saved, since it shows local folder paths).
+
 ## 1.0.2 - 2026-12-12
 
 Pull request #11 (start/stop fix), #10 (README), #9 and earlier (CI).

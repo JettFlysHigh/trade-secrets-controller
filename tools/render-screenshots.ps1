@@ -44,6 +44,9 @@ $scenarios = @(
   @{ name = 'memory-high'; window = 'Main'; fx = @{ now = '2026-12-07T14:20:00'; running = $true; started = $true; action = 'Waiting for Monitor Alerts'; rendererMB = 3420 }
      cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T14:20:00'; ownedPid = 4242; startedByScheduler = $true; launches = 1; startAttempts = 1; last = $hist[0]; history = $hist } }
   @{ name = 'settings'; window = 'Settings'; fx = @{ now = '2026-12-07T10:42:00'; running = $false }; cfg = @{}; state = @{} }
+  # checkOnly: rendered for the clipping check but not saved, since the window shows real local folder paths.
+  @{ name = 'details'; window = 'Details'; checkOnly = $true; fx = @{ now = '2026-12-07T10:42:00'; running = $true; started = $true; action = 'Waiting for Monitor Alerts'; rendererMB = 412 }
+     cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T10:40:00'; ownedPid = 4242; startedByScheduler = $true; launches = 1; startAttempts = 1; last = $hist[0]; history = $hist } }
   @{ name = 'activity'; window = 'Activity'; fx = @{ now = '2026-12-07T10:42:00'; running = $false }; cfg = @{}; state = @{ history = $hist } }
 )
 $report = @()
@@ -56,14 +59,14 @@ try {
     $sc.fx | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $dir 'fixture.json')
     foreach ($scale in $Scales) {
       $suffix = if ($scale -eq 1) { '' } else { '@' + [int]($scale * 100) }
-      $out = if ($scale -eq 1) { Join-Path $OutDir "$($sc.name).png" } else { Join-Path $scratch "$($sc.name)$suffix.png" }
-      if ($KeepScaled -and $scale -ne 1) { $out = Join-Path $OutDir "$($sc.name)$suffix.png" }
+      $out = if ($scale -eq 1 -and -not $sc.checkOnly) { Join-Path $OutDir "$($sc.name).png" } else { Join-Path $scratch "$($sc.name)$suffix.png" }
+      if ($KeepScaled -and $scale -ne 1 -and -not $sc.checkOnly) { $out = Join-Path $OutDir "$($sc.name)$suffix.png" }
       $env:TSC_DATA_DIR = $dir; $env:TSC_FIXTURE = Join-Path $dir 'fixture.json'; $env:TSC_TEST_MODE = '1'
       $res = & $ps -NoProfile -STA -ExecutionPolicy Bypass -File $ui -SnapshotPath $out -SnapshotScale $scale -Fixture $fixture -SnapshotWindow $sc.window
       if ($LASTEXITCODE) { throw "render failed for $($sc.name) at $scale" }
       $j = ($res | Select-Object -Last 1) | ConvertFrom-Json
       $report += [pscustomobject]@{ Scenario = $sc.name; Scale = "$([int]($scale * 100)) %"; Size = "$($j.Width)x$($j.Height)"
-        Clipped = $(if (@($j.Clipped).Count) { @($j.Clipped) -join ' | ' } else { 'none' }); File = (Split-Path $out -Leaf) }
+        Clipped = $(if (@($j.Clipped).Count) { @($j.Clipped) -join ' | ' } else { 'none' }); File = (Split-Path $out -Leaf); MemoryTip = $j.MemoryTip }
     }
   }
 } finally {

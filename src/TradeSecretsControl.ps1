@@ -439,12 +439,12 @@ $mainXaml = @"
     <Rectangle Height="1" Fill="$($Theme.Line)" Margin="0,14,0,10"/>
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="86"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <TextBlock Text="Market" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center"/>
       <TextBlock x:Name="MarketValue" Grid.Column="1" FontSize="13" VerticalAlignment="Center"/>
       <TextBlock x:Name="MarketSub" Grid.Column="2" FontSize="12" Foreground="$($Theme.Text2)" VerticalAlignment="Center" Margin="8,0,0,0"/>
-      <TextBlock Grid.Row="1" Text="Page memory" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center" Margin="0,9,0,0"/>
-      <Grid x:Name="MemoryTrack" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Width="150" Margin="0,9,0,0" Height="4" ToolTip="Trade Secrets page memory; the tick is the restart limit">
+      <TextBlock x:Name="MemLabel" Grid.Row="1" Text="Memory usage" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center" Margin="0,9,0,0"/>
+      <Grid x:Name="MemoryTrack" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Width="150" Margin="0,9,0,0" Height="4">
         <Grid.ColumnDefinitions><ColumnDefinition x:Name="MemFill" Width="0*"/><ColumnDefinition x:Name="MemRest" Width="1*"/></Grid.ColumnDefinitions>
         <Rectangle Grid.ColumnSpan="2" RadiusX="2" RadiusY="2" Fill="$($Theme.SubtleHover)"/>
         <Rectangle x:Name="MemoryBar" RadiusX="2" RadiusY="2" Fill="$($Theme.Ok)"/>
@@ -455,9 +455,8 @@ $mainXaml = @"
       </Grid>
       <TextBlock x:Name="MemoryOff" Grid.Row="1" Grid.Column="1" Margin="0,9,0,0" FontSize="13" Foreground="$($Theme.Text2)" Text="Not running" Visibility="Collapsed"/>
       <TextBlock x:Name="MemoryValue" Grid.Row="1" Grid.Column="2" Width="118" TextAlignment="Right" FontSize="12" Foreground="$($Theme.Text2)" VerticalAlignment="Center" Margin="8,9,0,0"/>
-      <TextBlock x:Name="MemCaption" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" FontSize="11" Foreground="$($Theme.Text3)" Margin="0,4,0,0"/>
-      <TextBlock Grid.Row="3" Text="Last activity" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center" Margin="0,9,0,0"/>
-      <Button x:Name="BtnLast" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Ghost}" Padding="6,3" Margin="-6,6,-6,0" HorizontalContentAlignment="Stretch"
+      <TextBlock Grid.Row="2" Text="Last activity" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center" Margin="0,9,0,0"/>
+      <Button x:Name="BtnLast" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Ghost}" Padding="6,3" Margin="-6,6,-6,0" HorizontalContentAlignment="Stretch"
         AutomationProperties.Name="Last activity, open Activity for details">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -478,9 +477,6 @@ $mainXaml = @"
           <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE713;" Margin="0,1,7,0" VerticalAlignment="Center"/><AccessText Text="S_ettings" VerticalAlignment="Center"/></StackPanel>
         </Button>
       </StackPanel>
-      <Button x:Name="BtnDetails" Style="{StaticResource Quiet}" HorizontalAlignment="Right" ToolTip="Details" AutomationProperties.Name="Details">
-        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE712;"/>
-      </Button>
     </Grid>
   </StackPanel>
 </Window>
@@ -488,14 +484,21 @@ $mainXaml = @"
 $script:W = New-TscWindow $mainXaml
 $script:E = @{}
 foreach ($n in 'BotDot', 'StatusTitle', 'StatusSub', 'SchedDot', 'SchedValue', 'SchedSub', 'Banner', 'BannerIcon', 'BannerText', 'NextLabel', 'NextCountdown', 'NextValue',
-  'Strip', 'StripSession', 'StripAuto', 'StripTail', 'StripNow', 'MemCaption', 'LegMarketSw', 'LegMarketName', 'LegMarket', 'LegBotSw', 'LegBotName', 'LegBot', 'ClosedNote', 'BtnLast', 'BtnBot', 'BtnBotIcon', 'BtnBotText', 'BtnPause', 'BtnPauseIcon', 'BtnPauseText',
+  'Strip', 'StripSession', 'StripAuto', 'StripTail', 'StripNow', 'MemLabel', 'LegMarketSw', 'LegMarketName', 'LegMarket', 'LegBotSw', 'LegBotName', 'LegBot', 'ClosedNote', 'BtnLast', 'BtnBot', 'BtnBotIcon', 'BtnBotText', 'BtnPause', 'BtnPauseIcon', 'BtnPauseText',
   'MsgPanel', 'MsgText', 'MsgButtons', 'MsgConfirm', 'MsgCancel', 'MarketValue', 'MarketSub', 'MemoryBar', 'MemoryValue', 'MemoryTrack', 'MemFill', 'MemRest', 'MemoryOff', 'LastValue', 'LastWhen',
-  'BtnActivity', 'BtnSettings', 'BtnDetails') { $E[$n] = $W.FindName($n) }
+  'BtnActivity', 'BtnSettings') { $E[$n] = $W.FindName($n) }
 [Windows.Automation.AutomationProperties]::SetName($E.StatusTitle, 'Bot status')
 [Windows.Automation.AutomationProperties]::SetName($E.SchedValue, 'Scheduling')
 [Windows.Automation.AutomationProperties]::SetName($E.NextCountdown, 'Time until the next automatic action')
 try { [Windows.Automation.AutomationProperties]::SetLiveSetting($E.StatusTitle, 'Polite'); [Windows.Automation.AutomationProperties]::SetLiveSetting($E.MsgText, 'Polite') } catch { }
-$E.MemoryValue.ToolTip = 'Private memory of the Trade Secrets page (its WebView2 renderer)'
+# One tooltip for the whole "Memory usage" row (label, bar, value), wrapped and shown long enough to read.
+foreach ($m in $E.MemLabel, $E.MemoryTrack, $E.MemoryValue, $E.MemoryOff) { $m.ToolTip = New-Object Windows.Controls.ToolTip -Property @{ Content = $null }; [Windows.Controls.ToolTipService]::SetShowDuration($m, 30000) }
+function Set-MemoryTip([string]$text) {
+  foreach ($m in $E.MemLabel, $E.MemoryTrack, $E.MemoryValue, $E.MemoryOff) {
+    $t = New-Object Windows.Controls.TextBlock; $t.Text = $text; $t.TextWrapping = 'Wrap'; $t.MaxWidth = 320; $m.ToolTip.Content = $t
+    [Windows.Automation.AutomationProperties]::SetHelpText($m, $text)
+  }
+}
 
 $script:Data = $null; $script:NextAt = $null; $script:Op = $null; $script:ConfirmAt = $null
 $script:BotAction = $null; $script:PauseAction = $null
@@ -608,11 +611,7 @@ function Update-View($data) {
   $E.MemoryBar.Fill = Get-ToneBrush $(switch ($band) { 'over' { 'fail' } 'high' { 'warn' } default { 'ok' } })
   $E.MemoryValue.Foreground = Get-Brush $(switch ($band) { 'over' { $Theme.Fail } 'high' { $Theme.Warn } default { $Theme.Text2 } })
   if ($band -eq 'high') { $E.MemoryValue.Text = "$($v.Memory) · high" } elseif ($band -eq 'over') { $E.MemoryValue.Text = "$($v.Memory) · over" }
-  $E.MemoryTrack.ToolTip = ('Trade Secrets page memory. Normal below {0:N0} MB, high from {0:N0} MB, over the restart limit above {1:N0} MB (the tick).' -f $hi, [int]$lim) +
-    $(if ($c -and $c.memoryRestartDuringSession) { ' Over the limit, it restarts once idle.' } else { ' The daily shutdown clears it.' })
-  $E.MemoryValue.ToolTip = $E.MemoryTrack.ToolTip
-  $E.MemCaption.Text = 'High from {0:N0} MB · limit {1:N0} MB (tick)' -f $hi, [int]$lim
-  $E.MemCaption.Visibility = if ($band -eq 'off') { 'Collapsed' } else { 'Visible' }
+  Set-MemoryTip (Get-TsMemoryTip -LimitMB ([int]$lim) -HighMB $hi -RestartOn ([bool]($c -and $c.memoryRestartDuringSession)))
   $first = ("$($v.Last)" -split '(?<=[.!?:])\s+', 2)[0]; $E.LastValue.Text = $first -replace '[.:]$', ''; $E.BtnLast.ToolTip = "$($v.Last)`nClick for the full activity history."
   $E.LastValue.Foreground = if ($v.LastTone -in 'warn', 'fail') { Get-ToneBrush $v.LastTone } else { Get-Brush $Theme.Text }
   $E.LastWhen.Text = ("$($v.LastWhen)" -replace ' ET$', '')
@@ -836,7 +835,13 @@ $(& $row 'GiveUp' 'Shutdown deadline' 'Still busy by then? It keeps running and 
 
     <TextBlock x:Name="Error" FontSize="12.5" Foreground="$($Theme.Fail)" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
     <Grid Margin="0,18,0,0">
-      <TextBlock x:Name="Version" Text="Version $([Security.SecurityElement]::Escape($TsVersion))" FontSize="11" Foreground="$($Theme.Text3)" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
+      <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom">
+        <TextBlock x:Name="Version" Text="Version $([Security.SecurityElement]::Escape($TsVersion))" FontSize="11" Foreground="$($Theme.Text3)"/>
+        <Button x:Name="Details" Style="{StaticResource Quiet}" Height="26" Margin="-15.5,2,0,0" HorizontalAlignment="Left" FontSize="11.5"
+          AutomationProperties.Name="Technical details" ToolTip="Version, file locations and other information for troubleshooting">
+          <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE946;" Margin="0,1,6,0" VerticalAlignment="Center"/><AccessText Text="_Technical details" VerticalAlignment="Center"/></StackPanel>
+        </Button>
+      </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="Cancel" Style="{StaticResource Secondary}" Width="92" Content="_Cancel" IsCancel="True"/>
         <Button x:Name="Save" Style="{StaticResource Primary}" Width="92" Margin="8,0,0,0" Content="_Save" IsDefault="True"/>
@@ -846,7 +851,8 @@ $(& $row 'GiveUp' 'Shutdown deadline' 'Still busy by then? It keeps running and 
 </Window>
 "@
   $sw = New-TscWindow $x; $f = @{}
-  foreach ($n in 'Enabled', 'Launch', 'LaunchHelp', 'LastLaunch', 'CloseAfter', 'GiveUp', 'MemRestart', 'MemHelp', 'Error', 'Save', 'Cancel') { $f[$n] = $sw.FindName($n) }
+  foreach ($n in 'Enabled', 'Launch', 'LaunchHelp', 'LastLaunch', 'CloseAfter', 'GiveUp', 'MemRestart', 'MemHelp', 'Error', 'Save', 'Cancel', 'Details') { $f[$n] = $sw.FindName($n) }
+  $f.Details.Add_Click({ Show-Details -Owner $script:Sw })
   $f.Enabled.IsChecked = [bool]$c.enabled; $f.MemRestart.IsChecked = [bool]$c.memoryRestartDuringSession
   Set-ComboItems $f.Launch (New-TimeItems '04:00' '16:00' $c.launchAtET) $c.launchAtET
   Set-ComboItems $f.LastLaunch (New-TimeItems '04:00' '16:00' $c.lastLaunchAtET) $c.lastLaunchAtET
@@ -955,10 +961,10 @@ function Get-DetailsText {
   if ($d.Renderer) { & $add 'WebView2 renderer' ("pid {0}; private {1:N0} MB; working set {2:N0} MB; renderers {3}" -f $d.Renderer.Id, $d.Renderer.PrivateMB, $d.Renderer.WorkingSetMB, $d.Renderer.Count) }
   $lines -join "`r`n"
 }
-function Show-Details([switch]$NoDialog) {
+function Show-Details([switch]$NoDialog, $Owner = $W) {
   $x = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-  Title="Details - Trade Secrets Control" Width="640" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+  Title="Technical details - Trade Secrets Control" Width="640" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
   Background="$($Theme.Bg)" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <StackPanel Margin="22,18,22,16">
     <TextBlock Text="Unofficial add-on, not affiliated with the makers of Trade Secrets. Technical information for troubleshooting." TextWrapping="Wrap" FontSize="12" Foreground="$($Theme.Text2)" Margin="0,4,0,12"/>
@@ -976,12 +982,11 @@ function Show-Details([switch]$NoDialog) {
   $dw.FindName('Copy').Add_Click({ [Windows.Clipboard]::SetText($script:DInfo.Text) })
   $dw.FindName('Close').Add_Click({ $script:Dw.Close() })
   if ($NoDialog) { return $dw }
-  $dw.Owner = $W; [void]$dw.ShowDialog()
+  $dw.Owner = $Owner; [void]$dw.ShowDialog()
 }
 $E.BtnSettings.Add_Click({ Show-Settings })
 $E.BtnActivity.Add_Click({ Show-Activity })
 $E.BtnLast.Add_Click({ Show-Activity })
-$E.BtnDetails.Add_Click({ Show-Details })
 
 # ---------- snapshot mode (documentation screenshots) ----------
 function Save-Snapshot($win, [string]$path, [double]$scale) {
@@ -1016,7 +1021,10 @@ function Save-Snapshot($win, [string]$path, [double]$scale) {
 if ($Snapshot) {
   Update-View (Get-TsUiData -Fresh)
   $target = switch ($SnapshotWindow) { 'Settings' { Show-Settings -NoDialog } 'Activity' { Show-Activity -NoDialog } 'Details' { Show-Details -NoDialog } default { $W } }
-  Save-Snapshot $target $SnapshotPath $SnapshotScale | ConvertTo-Json -Compress
+  $shot = Save-Snapshot $target $SnapshotPath $SnapshotScale
+  # The memory row's tooltip and screen-reader help text (tooltips aren't visible in a rendered image).
+  $shot | Add-Member MemoryTip ([pscustomobject]@{ Tip = "$($E.MemoryTrack.ToolTip.Content.Text)"; Help = [Windows.Automation.AutomationProperties]::GetHelpText($E.MemoryValue); Duration = [Windows.Controls.ToolTipService]::GetShowDuration($E.MemLabel) })
+  $shot | ConvertTo-Json -Compress -Depth 3
   return
 }
 
