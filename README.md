@@ -151,8 +151,8 @@ digital fingerprint.
 That reduces risk, but no scan or check can guarantee that software is completely safe: read
 [What it accesses](#what-it-accesses) and the [limitations](#known-issues-and-limitations) before you rely on it.
 
-- **VirusTotal.** VirusTotal checks a file with dozens of antivirus programs. Version 1.1.0:
-  [0 of 63 flagged it](https://www.virustotal.com/gui/file/1b42330c5f48a23f2a1e99448d037bd9d506ac6535d6c4bedd5f7e7e0f6c4f54) (scanned 2026-12-12). That means none of them recognized anything harmful, not that the
+- **VirusTotal.** VirusTotal checks a file with dozens of antivirus programs. Version 1.1.1:
+  [0 of 63 flagged it](https://www.virustotal.com/gui/file/aeb045e6254d2853bc4e826b1b62a30dfad98eb2673dfc7416c305b337241548) (scanned 2026-12-12). That means none of them recognized anything harmful, not that the
   file is guaranteed safe. Release notes link the report when one is available.
 - **Digital fingerprint (SHA-256).** A fingerprint is a long code calculated from a file. If even one byte of the
   download changed, the fingerprint changes. It confirms the file is the one that was published; it can't tell you
@@ -165,12 +165,12 @@ That reduces risk, but no scan or check can guarantee that software is completel
 2. Paste this (with your version number) and press **Enter**:
 
    ```powershell
-   Get-FileHash .\TradeSecretsController-1.1.0.zip
+   Get-FileHash .\TradeSecretsController-1.1.1.zip
    ```
 
 3. Compare the long **Hash** value with the line for the same file in `SHA256SUMS.txt` on the
-   [release page](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest) (upper or lower case doesn't matter). For 1.1.0 it's
-   `1b42330c5f48a23f2a1e99448d037bd9d506ac6535d6c4bedd5f7e7e0f6c4f54`. If they're different, don't use the file:
+   [release page](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest) (upper or lower case doesn't matter). For 1.1.1 it's
+   `aeb045e6254d2853bc4e826b1b62a30dfad98eb2673dfc7416c305b337241548`. If they're different, don't use the file:
    download it again from the release page.
 </details>
 
