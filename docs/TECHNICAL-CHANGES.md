@@ -3,7 +3,7 @@
 Implementation notes for developers and reviewers. The user-facing summary of each release is in
 [CHANGELOG.md](../CHANGELOG.md) and on the GitHub release page; the full history is in the pull requests and commits.
 
-## 1.1.0 - Unreleased
+## 1.1.0 - 2026-12-12
 
 Minor version: adds update checking and downloading. Memory monitoring, the restart thresholds, idle checks and
 button presses are unchanged. One scheduling change: the shutdown deadline (below).
