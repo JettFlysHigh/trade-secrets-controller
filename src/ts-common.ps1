@@ -80,7 +80,7 @@ $script:TsConfigDefaults = [ordered]@{
   launchAtET                 = '09:10'    # automatic launch + Start (the scheduler runs every 5 minutes on the :00/:05 grid)
   lastLaunchAtET             = '15:30'    # no automatic (re)launch after this (30 min before an early close at the latest)
   closeAfterMinutes          = 10         # stop and close this long after the session ends (16:10 / 13:10 ET), only when idle
-  closeGiveUpAtET            = '19:00'    # stop waiting for idle after this and notify
+  closeGiveUpAtET            = '17:00'    # stop waiting for idle after this and notify (earlier by the same amount on early-close days)
   maxLaunchesPerDay          = 3          # app launches per day (crash recovery included)
   maxStartAttemptsPerDay     = 3          # automatic start attempts per day (09:10, 09:15, 09:20 by default)
   memoryRestartDuringSession = $false     # restart during market hours when the renderer is too large (off: the daily close limits the buildup)
@@ -105,7 +105,7 @@ function Test-TsConfig($c) {
   # Returns a list of problems (empty = valid).
   $p = @()
   # Messages name the setting as the control window shows it, with the config.json key in brackets.
-  $name = @{ launchAtET = 'Automatic start time'; lastLaunchAtET = 'Latest automatic start'; closeGiveUpAtET = 'Shutdown attempt cutoff'
+  $name = @{ launchAtET = 'Automatic start time'; lastLaunchAtET = 'Latest automatic start'; closeGiveUpAtET = 'Shutdown deadline'
     closeAfterMinutes = 'Shutdown delay'; maxLaunchesPerDay = 'Daily launch limit'; maxStartAttemptsPerDay = 'Daily start attempt limit'
     memoryRestartLimitMB = 'Memory restart limit'; enabled = 'Automatic scheduling'; memoryRestartDuringSession = 'Memory-triggered restarts' }
   $n = { param($k) "$($name[$k]) [$k]" }
@@ -118,7 +118,7 @@ function Test-TsConfig($c) {
     if ([int]$c.closeAfterMinutes -gt 180) { $p += "$(& $n 'closeAfterMinutes') must be 180 minutes or less" }
     if ($c.launchAtET -ge $c.lastLaunchAtET) { $p += 'The automatic start time must be before the latest automatic start' }
     $cut = ConvertTo-TsTime ([datetime]::Today) $c.closeGiveUpAtET
-    if ($cut -le [datetime]::Today.AddHours(16).AddMinutes([int]$c.closeAfterMinutes + 30)) { $p += 'The shutdown attempt cutoff must be at least 30 minutes after the market close plus the shutdown delay' }
+    if ($cut -le [datetime]::Today.AddHours(16).AddMinutes([int]$c.closeAfterMinutes + 30)) { $p += 'The shutdown deadline must be more than 30 minutes after 4:00 PM plus the wait after the close. Choose a later deadline or a shorter wait' }
   }
   if ($c.pausedUntil) { $t = [datetime]::MinValue; if (-not [datetime]::TryParse("$($c.pausedUntil)", [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$t)) { $p += "pausedUntil '$($c.pausedUntil)' isn't a date and time" } }
   if ($c.overrideDate -and "$($c.overrideDate)" -notmatch '^\d{4}-\d{2}-\d{2}$') { $p += "overrideDate '$($c.overrideDate)' isn't a yyyy-MM-dd date" }
@@ -261,8 +261,12 @@ function Get-TsSchedule([datetime]$dayET, $c) {
   $ses = Get-TsSession $dayET $c; if (-not $ses) { return $null }
   $last = ConvertTo-TsTime $dayET $c.lastLaunchAtET
   if ($last -gt $ses.Close.AddMinutes(-30)) { $last = $ses.Close.AddMinutes(-30) }
-  @{ Session = $ses; Launch = (ConvertTo-TsTime $dayET $c.launchAtET); LastLaunch = $last
-     CloseAt = $ses.Close.AddMinutes([int]$c.closeAfterMinutes); GiveUp = (ConvertTo-TsTime $dayET $c.closeGiveUpAtET) }
+  $closeAt = $ses.Close.AddMinutes([int]$c.closeAfterMinutes)
+  # The cutoff is set for a regular 4:00 PM close; on an early-close day it moves earlier by the same amount, so the
+  # time allowed for an idle shutdown after the close stays the same (never less than 30 minutes after CloseAt).
+  $giveUp = (ConvertTo-TsTime $dayET $c.closeGiveUpAtET) - ($dayET.Date.AddHours(16) - $ses.Close)
+  if ($giveUp -lt $closeAt.AddMinutes(30)) { $giveUp = $closeAt.AddMinutes(30) }
+  @{ Session = $ses; Launch = (ConvertTo-TsTime $dayET $c.launchAtET); LastLaunch = $last; CloseAt = $closeAt; GiveUp = $giveUp }
 }
 
 # ---------- side-effect and system primitives (each one is mocked in tests) ----------
@@ -717,8 +721,8 @@ function Get-TsTickResult($c, $s, [datetime]$now, [string]$today, [switch]$DryRu
     $left = if ($null -ne $s.sessionEndPids) { @($procs | Where-Object { @($s.sessionEndPids) -contains $_.Id }) }
             else { @($procs | Where-Object { $_.StartTime -and (ConvertTo-TsET $_.StartTime) -lt $sch.Session.Close }) }
     if ($left) {
-      if (-not $DryRun) { Add-TsActivityOnce $s "giveup-$today" 'warn' "The bot couldn't be shut down by the shutdown attempt cutoff and was left running." }
-      Send-TsNotifyOnce $s "giveup-$today" 'still running' "The bot couldn't be shut down by the cutoff, so it was left running. Stop it when it's done." -DryRun:$DryRun
+      if (-not $DryRun) { Add-TsActivityOnce $s "giveup-$today" 'warn' "The bot wasn't idle by the shutdown deadline, so it was left running." }
+      Send-TsNotifyOnce $s "giveup-$today" 'still running' "The bot wasn't idle by the shutdown deadline, so it was left running. Stop it when it's done." -DryRun:$DryRun
       return 'WARN: could not shut down after the session'
     }
   }
@@ -841,6 +845,23 @@ function Get-TsMarketText($c, [datetime]$now) {
   if ($now -lt $ses.Close) { return @{ Text = "Open now · $hours$early"; Tone = 'ok' } }
   @{ Text = "Closed for the day · $hours$early"; Tone = 'neutral' }
 }
+function Get-TsMarketStatus($c, [datetime]$now) {
+  # The market line at the top of the control window: open or closed, and the next close or open (ET).
+  $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US'); $t = { param($d) $d.ToString('h:mm tt', $ci) }
+  $ses = Get-TsSession $now $c
+  if ($ses -and $now -ge $ses.Open -and $now -lt $ses.Close) {
+    return @{ Open = $true; State = 'Open'; Tone = 'ok'; Note = $null; Detail = "Closes $(if ($ses.Early) { 'early ' })at $(& $t $ses.Close) ET" }
+  }
+  if ($ses -and $now -lt $ses.Open) {
+    return @{ Open = $false; State = 'Closed'; Tone = 'neutral'; Note = $(if ($ses.Early) { 'Early close today' }); Detail = "Opens at $(& $t $ses.Open) ET" }
+  }
+  $note = if (-not $ses) { $why = Get-TsClosedReason $now $c; if ($why -and $why -ne 'Weekend') { $why } }
+  for ($i = 1; $i -le 14; $i++) {
+    $d = $now.Date.AddDays($i); $n = Get-TsSession $d $c
+    if ($n) { return @{ Open = $false; State = 'Closed'; Tone = 'neutral'; Note = $note; Detail = "Opens $(if ($i -eq 1) { 'tomorrow' } else { $d.ToString('ddd', $ci) }) $(& $t $n.Open) ET" } }
+  }
+  @{ Open = $false; State = 'Closed'; Tone = 'neutral'; Note = $note; Detail = '' }
+}
 function Get-TsMemoryTip {
   # Plain-English tooltip for the control window's "Memory usage" row. It describes the thresholds and the setting that
   # decide a memory restart (see the restart step in the scheduler); it doesn't change them.
@@ -906,13 +927,15 @@ function Get-TsView {
 
   $m = if ($c -and -not $ConfigError) { Get-TsMarketText $c $Now } else { @{ Text = '—'; Tone = 'neutral' } }
   $v.Market = $m.Text; $v.MarketTone = $m.Tone
+  $v.MarketStatus = if ($c -and -not $ConfigError) { Get-TsMarketStatus $c $Now } else { @{ Open = $false; State = 'Unknown'; Tone = 'neutral'; Note = $null; Detail = '' } }
   # Structured market-day facts for the session strip (display only; scheduling decisions don't read these).
   $v.NowET = $Now; $v.NextKind = $next.Kind
   $ses = if ($c -and -not $ConfigError) { Get-TsSession $Now $c } else { $null }
   if ($ses) {
     $v.SessionOpen = $ses.Open; $v.SessionClose = $ses.Close; $v.SessionEarly = [bool]$ses.Early
     $v.AutoStartAt = $Now.Date.Add([timespan]::Parse($c.launchAtET)); $v.AutoStopAt = $ses.Close.AddMinutes([int]$c.closeAfterMinutes)
-  } else { $v.SessionOpen = $null; $v.SessionClose = $null; $v.SessionEarly = $false; $v.AutoStartAt = $null; $v.AutoStopAt = $null
+    $v.GiveUpAt = (Get-TsSchedule $Now $c).GiveUp
+  } else { $v.SessionOpen = $null; $v.SessionClose = $null; $v.SessionEarly = $false; $v.AutoStartAt = $null; $v.AutoStopAt = $null; $v.GiveUpAt = $null
     $v.ClosedReason = if ($c -and -not $ConfigError) { Get-TsClosedReason $Now $c } else { $null } }
   $v.MemoryMB = if ($running -and $Renderer) { [int]$Renderer.PrivateMB } else { $null }
   $v.MemoryLimitMB = if ($c) { [int]$c.memoryRestartLimitMB } else { 4000 }

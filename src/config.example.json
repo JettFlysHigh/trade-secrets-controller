@@ -6,7 +6,7 @@
   "launchAtET": "09:10",
   "lastLaunchAtET": "15:30",
   "closeAfterMinutes": 10,
-  "closeGiveUpAtET": "19:00",
+  "closeGiveUpAtET": "17:00",
   "maxLaunchesPerDay": 3,
   "maxStartAttemptsPerDay": 3,
   "memoryRestartDuringSession": false,

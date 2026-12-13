@@ -5,7 +5,28 @@ Implementation notes for developers and reviewers. The user-facing summary of ea
 
 ## 1.0.3 - Unreleased
 
-Display changes only: memory monitoring, the restart thresholds, scheduling and button presses are unchanged.
+Memory monitoring, the restart thresholds, idle checks and button presses are unchanged. One scheduling change: the
+shutdown deadline (below).
+
+### Shutdown deadline
+- Default `closeGiveUpAtET` 19:00 -> 17:00. No technical or trading reason for 19:00 was found: reaching the deadline
+  never stops a busy bot (`Invoke-TsTick` only logs, notifies once and leaves it running), so a later deadline only
+  delays that notification and extends idle retries. Every 5-minute tick between `CloseAt` and the deadline still
+  tries an idle-verified stop.
+- `Get-TsSchedule`: on an early-close day `GiveUp` moves earlier by (16:00 - close), so the retry window after the
+  close stays the same (13:00 close: 14:00 with the default), floored at `CloseAt` + 30 min.
+- Stored configurations keep their value (an explicit 19:00 is indistinguishable from a chosen one), so upgrades don't
+  change behaviour; the release notes say how to switch.
+- The existing rule (deadline > 16:00 + `closeAfterMinutes` + 30 min) now limits the wait after the close to 29 minutes
+  with the default deadline; its message names the Settings labels.
+- Countdown: " · when idle, until <deadline>" -> " · when idle"; the deadline (today's, shifted on early closes) is in
+  the countdown's tooltip. Settings help mentions the early-close shift; activity and notification texts say
+  "shutdown deadline".
+
+### Market status line
+- `Get-TsMarketStatus` (open/closed, early-close or holiday note, next close or next open within 14 days) feeds a new
+  row above the status cards; the old Market row under the buttons is removed. `Get-TsMarketText` is unchanged.
+
 
 ### Memory usage row
 - Label renamed; the caption row (`MemCaption`) is removed. Bar, band colors and the two markers (75 % of the limit and

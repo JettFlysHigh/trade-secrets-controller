@@ -42,7 +42,7 @@ I don't expect you to use my approach or my UI.
 | Latest automatic start | 15:30 ET | No automatic starts late in the day; 30 min before an early close at the latest |
 | Start attempts | 3, five minutes apart | Then notify |
 | Shutdown delay after market close | 10 min | 16:10 ET, or 13:10 ET on early-close days |
-| Shutdown attempt cutoff | 19:00 ET | If still busy, leave it running and notify |
+| Shutdown deadline | 17:00 ET (14:00 on early-close days) | If still busy, leave it running and notify. Earlier by the same amount as an early close |
 | After stopping | stop / stop and close / stop and reload | Reload would also reset memory |
 | Extra holidays and early closes | none | For one-off market closures |
 
@@ -74,7 +74,7 @@ decision and exits.
 | During the session | Nothing, unless the app crashed or the PC restarted (reopen it) or I stopped it myself (pause until tomorrow). |
 | 15:30 | No automatic starts after this. |
 | 16:10 (13:10 on early closes) | Stop the bot and close the app once it's idle. While it's busy, check again every 5 minutes. |
-| 19:00 | If it was never idle, leave it running and notify once. |
+| 17:00 (14:00 on early closes) | If it was never idle, leave it running and notify once. |
 
 ### Safety rules
 

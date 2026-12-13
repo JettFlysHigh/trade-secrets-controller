@@ -21,7 +21,7 @@ $hist = @(
   @{ at = '2026-12-03T09:15:44'; outcome = 'ok'; text = 'Started automatically.' }
   @{ at = '2026-12-03T09:12:05'; outcome = 'fail'; text = "Automatic start failed: Trade Secrets opened, but its status didn't respond within 2 minutes. Retrying in 5 minutes." }
 )
-$cfg = [ordered]@{ enabled = $true; launchAtET = '09:10'; lastLaunchAtET = '15:30'; closeAfterMinutes = 10; closeGiveUpAtET = '19:00'
+$cfg = [ordered]@{ enabled = $true; launchAtET = '09:10'; lastLaunchAtET = '15:30'; closeAfterMinutes = 10; closeGiveUpAtET = '17:00'
   maxLaunchesPerDay = 3; maxStartAttemptsPerDay = 3; memoryRestartDuringSession = $false; memoryRestartLimitMB = 4000 }
 $scenarios = @(
   @{ name = 'before-open'; window = 'Main'; fx = @{ now = '2026-12-07T08:52:00'; running = $false }
