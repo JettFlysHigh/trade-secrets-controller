@@ -20,6 +20,12 @@ user-visible change under `## [Unreleased]` in the same pull request as the chan
 `Fixed`, `Removed`, `Security`). Between releases, `src/VERSION` already holds the version the Unreleased changes will
 ship as; bump it in the first pull request after a release that needs a different number.
 
+**Write for users.** The CHANGELOG section becomes the public release notes (and ships in the ZIP), so write it for
+someone who just installs the app: what changed for them, in plain English, starting with anything that affects
+trading days or upgrades; security changes described by what they protect. Leave out file and function names, test
+counts, pull request mechanics, CI tool names and internal development practices. Put those technical details in
+[`docs/TECHNICAL-CHANGES.md`](TECHNICAL-CHANGES.md) under the same version and link it at the end of the section.
+
 ## Making a release
 
 1. On a branch, run (Windows PowerShell, in the repository folder):

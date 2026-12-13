@@ -11,25 +11,25 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [1.0.2] - 2026-12-12
 
-### Changed
-- README rewritten for first-time users: a download link and screenshot at the top, step-by-step installation with
-  ordinary Windows actions (no PowerShell needed), plain-English VirusTotal, fingerprint and Windows-warning
-  explanations, and the technical details in expandable sections. No change to the application.
-- README links the VirusTotal file report of the v1.0.1 release ZIP (0 of 64 engines).
-- Settings screenshot re-rendered with the 1.0.1 version label (no other screenshot changed).
+Install over 1.0.1 as usual: your settings and automatic schedule are kept.
 
 ### Fixed
-- **The bot starts and stops again** (broken in 1.0.1). Trade Secrets runs as two processes of the same file (a
-  launcher and the app with the window); 1.0.1 counted processes instead of running copies, so it refused every Start
-  and Stop ("the Start button wasn't found"; the bot did not start on 2026-12-11). The controller now counts copies:
-  a launcher and the app it started are one copy, and a genuinely separate second copy is still refused. Verified on
-  the real app (open, Start, Stop and close) and covered by new tests.
-- Setup no longer tells you to turn on automatic scheduling when an update kept it on.
+- **Start and Stop work again.** Version 1.0.1 could not start or stop the bot (it reported "the Start button wasn't
+  found"), so the bot did not start automatically on Friday, December 11. Trade Secrets runs as two linked programs,
+  and 1.0.1 mistook them for two separate copies of the bot. 1.0.2 recognizes them as one copy, and still refuses to
+  press anything if a genuine second copy of the bot is open.
+- After an update that keeps automatic scheduling on, Setup no longer asks you to turn it on.
+
+### Changed
+- Easier installation guide: a download link and screenshot at the top of the README, step-by-step instructions that
+  need no PowerShell, and plain-English explanations of virus scans, file fingerprints and Windows warnings.
 
 ### Security
-- CI runs the shared baseline privacy check (personal paths and e-mails, sensitive files, account numbers,
-  noreply commit e-mails); the release workflow checks the package contents and SHA256SUMS before publishing.
-- Project instructions for Claude sessions in CLAUDE.md.
+- Every release is checked automatically before it is published: the download must contain exactly the expected
+  files, its fingerprint (SHA-256) is published next to it, and the project is scanned for accidentally included
+  personal information.
+
+Developers: the technical details of this release are in [docs/TECHNICAL-CHANGES.md](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/docs/TECHNICAL-CHANGES.md#102---2026-12-12).
 
 ## [1.0.1] - 2026-12-11
 
