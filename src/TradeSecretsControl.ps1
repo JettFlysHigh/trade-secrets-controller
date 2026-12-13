@@ -348,14 +348,24 @@ function Get-Colour([string]$hex) { [Windows.Media.ColorConverter]::ConvertFromS
 $glyph = @{ ok = [string][char]0xE73E; warn = [string][char]0xE7BA; fail = [string][char]0xEA39; info = [string][char]0xE946; neutral = [string][char]0xE946; accent = [string][char]0xE946 }
 
 # ---------- main window: session console ----------
-# Two status cells (bot | scheduling), the next automatic action as a countdown over a market-day strip,
-# two distinct controls (bot start/stop, scheduling pause/resume), then market, memory and last activity.
+# The market line, two status cells (bot | scheduling), the next automatic action as a countdown over a market-day
+# strip, two distinct controls (bot start/stop, scheduling pause/resume), then memory and last activity.
 $script:StripStart = 4.0; $script:StripEnd = 20.0; $script:StripW = 324.0   # strip covers 4 AM - 8 PM ET
 $mainXaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   Title="Trade Secrets Control" Width="384" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen"
   Background="$($Theme.Bg)" Foreground="$($Theme.Text)" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" SnapsToDevicePixels="True">
-  <StackPanel Margin="22,14,22,12">
+  <StackPanel Margin="22,12,22,12">
+    <Grid x:Name="MarketRow" Margin="1,0,1,11">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Text="Market" FontSize="13" Foreground="$($Theme.Text2)" Margin="0,0,10,0" VerticalAlignment="Center"/>
+        <Ellipse x:Name="MarketDot" Width="8" Height="8" Margin="0,1,6,0" VerticalAlignment="Center"/>
+        <TextBlock x:Name="MarketValue" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <TextBlock x:Name="MarketNote" FontSize="12" Foreground="$($Theme.Text3)" Margin="6,0,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+      <TextBlock x:Name="MarketSub" Grid.Column="2" FontSize="12" Foreground="$($Theme.Text2)" Margin="10,0,0,0" VerticalAlignment="Center"/>
+    </Grid>
     <Border CornerRadius="10" BorderBrush="$($Theme.Line)" BorderThickness="1" Background="#15181E">
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -439,12 +449,9 @@ $mainXaml = @"
     <Rectangle Height="1" Fill="$($Theme.Line)" Margin="0,14,0,10"/>
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="86"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <TextBlock Text="Market" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center"/>
-      <TextBlock x:Name="MarketValue" Grid.Column="1" FontSize="13" VerticalAlignment="Center"/>
-      <TextBlock x:Name="MarketSub" Grid.Column="2" FontSize="12" Foreground="$($Theme.Text2)" VerticalAlignment="Center" Margin="8,0,0,0"/>
-      <TextBlock x:Name="MemLabel" Grid.Row="1" Text="Memory usage" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center" Margin="0,9,0,0"/>
-      <Grid x:Name="MemoryTrack" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Width="150" Margin="0,9,0,0" Height="4">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <TextBlock x:Name="MemLabel" Text="Memory usage" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center"/>
+      <Grid x:Name="MemoryTrack" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" Width="150" Height="4">
         <Grid.ColumnDefinitions><ColumnDefinition x:Name="MemFill" Width="0*"/><ColumnDefinition x:Name="MemRest" Width="1*"/></Grid.ColumnDefinitions>
         <Rectangle Grid.ColumnSpan="2" RadiusX="2" RadiusY="2" Fill="$($Theme.SubtleHover)"/>
         <Rectangle x:Name="MemoryBar" RadiusX="2" RadiusY="2" Fill="$($Theme.Ok)"/>
@@ -453,10 +460,10 @@ $mainXaml = @"
         <Grid Grid.ColumnSpan="2"><Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
           <Rectangle Width="1" Height="8" Margin="0,-2" HorizontalAlignment="Right" Fill="$($Theme.Text3)" Opacity="0.55"/></Grid>
       </Grid>
-      <TextBlock x:Name="MemoryOff" Grid.Row="1" Grid.Column="1" Margin="0,9,0,0" FontSize="13" Foreground="$($Theme.Text2)" Text="Not running" Visibility="Collapsed"/>
-      <TextBlock x:Name="MemoryValue" Grid.Row="1" Grid.Column="2" Width="118" TextAlignment="Right" FontSize="12" Foreground="$($Theme.Text2)" VerticalAlignment="Center" Margin="8,9,0,0"/>
-      <TextBlock Grid.Row="2" Text="Last activity" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center" Margin="0,9,0,0"/>
-      <Button x:Name="BtnLast" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Ghost}" Padding="6,3" Margin="-6,6,-6,0" HorizontalContentAlignment="Stretch"
+      <TextBlock x:Name="MemoryOff" Grid.Column="1" FontSize="13" Foreground="$($Theme.Text2)" Text="Not running" Visibility="Collapsed"/>
+      <TextBlock x:Name="MemoryValue" Grid.Column="2" Width="118" TextAlignment="Right" FontSize="12" Foreground="$($Theme.Text2)" VerticalAlignment="Center" Margin="8,0,0,0"/>
+      <TextBlock Grid.Row="1" Text="Last activity" FontSize="12" Foreground="$($Theme.Text3)" VerticalAlignment="Center" Margin="0,9,0,0"/>
+      <Button x:Name="BtnLast" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Ghost}" Padding="6,3" Margin="-6,6,-6,0" HorizontalContentAlignment="Stretch"
         AutomationProperties.Name="Last activity, open Activity for details">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -485,7 +492,7 @@ $script:W = New-TscWindow $mainXaml
 $script:E = @{}
 foreach ($n in 'BotDot', 'StatusTitle', 'StatusSub', 'SchedDot', 'SchedValue', 'SchedSub', 'Banner', 'BannerIcon', 'BannerText', 'NextLabel', 'NextCountdown', 'NextValue',
   'Strip', 'StripSession', 'StripAuto', 'StripTail', 'StripNow', 'MemLabel', 'LegMarketSw', 'LegMarketName', 'LegMarket', 'LegBotSw', 'LegBotName', 'LegBot', 'ClosedNote', 'BtnLast', 'BtnBot', 'BtnBotIcon', 'BtnBotText', 'BtnPause', 'BtnPauseIcon', 'BtnPauseText',
-  'MsgPanel', 'MsgText', 'MsgButtons', 'MsgConfirm', 'MsgCancel', 'MarketValue', 'MarketSub', 'MemoryBar', 'MemoryValue', 'MemoryTrack', 'MemFill', 'MemRest', 'MemoryOff', 'LastValue', 'LastWhen',
+  'MsgPanel', 'MsgText', 'MsgButtons', 'MsgConfirm', 'MsgCancel', 'MarketValue', 'MarketSub', 'MarketDot', 'MarketNote', 'MarketRow', 'MemoryBar', 'MemoryValue', 'MemoryTrack', 'MemFill', 'MemRest', 'MemoryOff', 'LastValue', 'LastWhen',
   'BtnActivity', 'BtnSettings') { $E[$n] = $W.FindName($n) }
 [Windows.Automation.AutomationProperties]::SetName($E.StatusTitle, 'Bot status')
 [Windows.Automation.AutomationProperties]::SetName($E.SchedValue, 'Scheduling')
@@ -583,10 +590,11 @@ function Update-View($data) {
     $E.NextValue.Text = "$($v.NextValue)" + $(
       if ($stale) { ' · scheduler not checking' }
       elseif ($v.NextKind -eq 'stop' -and $doubt) { ' · only if idle' }
-      elseif ($v.NextKind -eq 'stop') { " · when idle, until $(if ($c -and $c.closeGiveUpAtET) { ([datetime]::Today.Add([timespan]::Parse($c.closeGiveUpAtET))).ToString('h:mm tt', $ci0) } else { 'the deadline' })" })
+      elseif ($v.NextKind -eq 'stop') { ' · when idle' })
     $E.NextCountdown.Foreground = Get-Brush $(if ($doubt) { $Theme.Text2 } else { $Theme.Text })
-    $giveUp = if ($c -and $c.closeGiveUpAtET) { ([datetime]::Today.Add([timespan]::Parse($c.closeGiveUpAtET))).ToString('h:mm tt', $ci0) } else { 'the deadline' }
-    $E.NextCountdown.ToolTip = if ($v.NextKind -eq 'stop') { "A planned attempt, not a guarantee: the bot is stopped only when it isn't handling an alert or trade. If it's still busy, the controller keeps trying until $giveUp ET and then notifies you." } else { $null }
+    $giveUp = if ($v.GiveUpAt) { $v.GiveUpAt.ToString('h:mm tt', $ci0) + ' ET' } else { 'the shutdown deadline' }
+    $tip = if ($v.NextKind -eq 'stop') { "A planned attempt, not a guarantee: the bot is stopped only when it isn't handling an alert or trade. If it's still busy, the controller keeps trying until $giveUp (the shutdown deadline in Settings), then leaves it running and notifies you." } else { $null }
+    $E.NextCountdown.ToolTip = $tip; $E.NextValue.ToolTip = $tip
     $E.NextCountdown.Visibility = 'Visible'
   } else {
     $E.NextLabel.Text = 'Next automatic action'; $E.NextCountdown.Visibility = 'Collapsed'
@@ -594,10 +602,11 @@ function Update-View($data) {
   }
   Set-Strip $v; Update-Countdown
   # Market, memory, last
-  $mk = "$($v.Market)" -split '\s+·\s+', 2
-  $E.MarketValue.Text = $mk[0]; $E.MarketValue.Foreground = if ($v.MarketTone -eq 'ok') { Get-ToneBrush 'ok' } else { Get-Brush $Theme.Text }
-  $E.MarketSub.Text = if ($v.SessionEarly) { 'Early close today' } else { '' }
-  if (-not $v.SessionOpen) { $E.MarketValue.Text = 'Closed today'; $E.MarketSub.Text = "$($v.ClosedReason)" }
+  $ms = $v.MarketStatus
+  $E.MarketValue.Text = $ms.State; $E.MarketDot.Fill = Get-ToneBrush $ms.Tone
+  $E.MarketValue.Foreground = if ($ms.Open) { Get-ToneBrush 'ok' } else { Get-Brush $Theme.Text }
+  $E.MarketNote.Text = $(if ($ms.Note) { "· $($ms.Note)" } else { '' }); $E.MarketSub.Text = $ms.Detail
+  [Windows.Automation.AutomationProperties]::SetName($E.MarketRow, ("Market {0}{1}. {2}" -f $ms.State.ToLower(), $(if ($ms.Note) { ", $($ms.Note)" }), $ms.Detail))
   $E.MemoryValue.Text = $v.Memory
   $lim = [math]::Max(1, [double]$v.MemoryLimitMB); $scale = $lim * 1.25
   if ($v.MemoryMB) {
@@ -825,7 +834,7 @@ $(& $row 'LastLaunch' 'No starts after' 'No automatic starts or restarts after t
 
     <TextBlock Style="{StaticResource Section}" Text="Shutdown"/>
 $(& $row 'CloseAfter' 'Wait after the close' 'Then stop once the bot is idle, never during an alert or trade' '<ComboBox x:Name="CloseAfter" Grid.Column="1" AutomationProperties.Name="Stop after the close, minutes"/>')
-$(& $row 'GiveUp' 'Shutdown deadline' 'Still busy by then? It keeps running and you are notified' '<ComboBox x:Name="GiveUp" Grid.Column="1" AutomationProperties.Name="Stop trying at, ET"/>')
+$(& $row 'GiveUp' 'Shutdown deadline' 'Still busy by then? It keeps running and you are notified. Earlier on early-close days.' '<ComboBox x:Name="GiveUp" Grid.Column="1" AutomationProperties.Name="Stop trying at, ET"/>')
 
     <TextBlock Style="{StaticResource Section}" Text="Memory"/>
     <CheckBox x:Name="MemRestart" Margin="0,4,0,0" AutomationProperties.Name="Restart when memory is high during trading hours">

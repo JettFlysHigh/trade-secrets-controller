@@ -10,6 +10,16 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 ## [Unreleased]
 
 ### Changed
+- **Market status at the top.** The main window now opens with the market's status: open or closed, and when it next
+  closes or opens (for example "Closes at 4:00 PM ET" or "Opens Mon 9:30 AM ET"), including early closes and holidays.
+- **An earlier shutdown deadline: 5:00 PM ET instead of 7:00 PM.** The bot is still shut down at 4:10 PM ET (10 minutes
+  after an early close) once it isn't handling an alert or trade. If it's still busy at the deadline, it's never
+  stopped: it's left running and you're notified, now two hours sooner. On early-close days the deadline moves earlier
+  by the same amount (2:00 PM ET after a 1:00 PM close). **Existing installations keep their current deadline**; to
+  use the new one, choose 5:00 PM in **Settings** > **Shutdown deadline**. A wait after the close of 30 minutes or more
+  needs a later deadline, and Settings says so.
+- **A simpler countdown.** The shutdown countdown no longer repeats the deadline ("until 7:00 PM"); hover over it to see
+  the deadline.
 - **A clearer memory display.** "Page memory" is now called **Memory usage**, and the small text under the bar is gone.
   The bar, its colors and its two marks are unchanged. Hover over the row for a plain-English explanation: it measures
   the Trade Secrets page inside the bot (not the whole app), when the value counts as high, where the restart limit is,

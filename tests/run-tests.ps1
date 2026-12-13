@@ -446,12 +446,23 @@ Test 'close: 16:10 stops and closes an idle bot, once' {
   ShouldEq (Tick '2026-12-07T16:15:03') 'idle: closed for today' '16:15'
   ShouldEq (Count 'press Stop') 1 'Stop'; ShouldEq (Count 'press Close window') 1 'close'; ShouldEq (St).last.text 'Shut down after the close.' 'activity'
 }
-Test 'close: waits while busy and gives up at 19:00 with one notification' {
+Test 'close: waits while busy and gives up at the 17:00 default deadline with one notification' {
   New-Env -State (Owned); Set-Bot -Action 'Placing order'
-  ShouldLike (Tick '2026-12-07T16:10:03') 'after-close: busy*' '16:10'; ShouldLike (Tick '2026-12-07T16:15:03') 'after-close: busy*' '16:15'
+  ShouldLike (Tick '2026-12-07T16:10:03') 'after-close: busy*' '16:10'; ShouldLike (Tick '2026-12-07T16:55:03') 'after-close: busy*' '16:55'
   ShouldEq (Count 'press*') 0 'presses'
-  ShouldLike (Tick '2026-12-07T19:00:03') 'WARN: could not shut down*' '19:00'; [void](Tick '2026-12-07T19:05:03')
-  ShouldEq (Count 'toast*') 1 'one notification'
+  ShouldLike (Tick '2026-12-07T17:00:03') 'WARN: could not shut down*' '17:00'; [void](Tick '2026-12-07T17:05:03')
+  ShouldEq (Count 'toast*') 1 'one notification'; ShouldEq (Count 'press*') 0 'a busy bot is never stopped'
+}
+Test 'close: a configured later deadline is still honoured' {
+  New-Env @{ closeGiveUpAtET = '19:00' } -State (Owned); Set-Bot -Action 'Placing order'
+  ShouldLike (Tick '2026-12-07T18:55:03') 'after-close: busy*' '18:55'; ShouldLike (Tick '2026-12-07T19:00:03') 'WARN: could not shut down*' '19:00'
+  ShouldEq (Count 'press*') 0 'presses'
+}
+Test 'close: on an early-close day the deadline moves earlier by the same amount (17:00 -> 14:00)' {
+  $M.Now = [datetime]'2026-11-27T09:10:05'; New-Env -State (Owned '2026-11-27T09:10:05'); Set-Bot -Action 'Placing order'
+  ShouldLike (Tick '2026-11-27T13:10:03') 'after-close: busy*' '13:10'; ShouldLike (Tick '2026-11-27T13:55:03') 'after-close: busy*' '13:55'
+  ShouldLike (Tick '2026-11-27T14:00:03') 'WARN: could not shut down*' '14:00'; [void](Tick '2026-11-27T14:05:03')
+  ShouldEq (Count 'toast*') 1 'one notification'; ShouldEq (Count 'press*') 0 'a busy bot is never stopped'
 }
 Test 'close: an app opened after the close is not touched' {
   New-Env; Set-Bot -Off
@@ -552,7 +563,7 @@ Test 'files: atomic writes leave no temp files' {
   ShouldEq (Read-TsJson $TsConfigFile).n 5 'last write'; ShouldEq @(Get-ChildItem $TsRoot -Filter '*.tmp').Count 0 'temp files'
 }
 Test 'files: concurrent settings updates from two processes are not lost' {
-  New-Env @{ closeAfterMinutes = 0 }
+  New-Env @{ closeAfterMinutes = 0; closeGiveUpAtET = '23:00' }   # room for 80 minutes under the cutoff rule
   $code = ". '$Src\ts-common.ps1'; 1..40 | ForEach-Object { [void](Update-TsConfig { param(`$c) `$c.closeAfterMinutes = [int]`$c.closeAfterMinutes + 1 }) }"
   $f = Join-Path $TestRoot 'inc.ps1'; Set-Content $f $code
   $p = 1..2 | ForEach-Object { Start-Process $PsExe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$f`"" -PassThru -WindowStyle Hidden }
@@ -584,7 +595,11 @@ Test 'calendar: early closes and extra dates' {
   foreach ($d in '2026-11-27', '2026-12-24', '2027-11-26') { Should (Get-TsSession ([datetime]$d) $c).Early "$d early" }
   Should (-not (Get-TsSession ([datetime]'2026-12-23') $c).Early) 'normal day'
   $sch = Get-TsSchedule ([datetime]'2026-11-27') $c
-  ShouldEq "$($sch.CloseAt.ToString('HH:mm')) $($sch.LastLaunch.ToString('HH:mm'))" '13:10 12:30' 'early-close schedule'
+  ShouldEq "$($sch.CloseAt.ToString('HH:mm')) $($sch.LastLaunch.ToString('HH:mm')) $($sch.GiveUp.ToString('HH:mm'))" '13:10 12:30 14:00' 'early-close schedule'
+  ShouldEq (Get-TsSchedule ([datetime]'2026-12-07') $c).GiveUp.ToString('HH:mm') '17:00' 'regular-day deadline (default)'
+  ShouldEq $c.closeGiveUpAtET '17:00' 'default deadline'
+  $late = ConvertTo-TsConfig ([pscustomobject]@{ closeAfterMinutes = 60; closeGiveUpAtET = '17:35' }); Should (@(Test-TsConfig $late).Count -eq 0) 'valid'
+  ShouldEq (Get-TsSchedule ([datetime]'2026-11-27') $late).GiveUp.ToString('HH:mm') '14:35' 'early deadline keeps its offset (shutdown 14:00)'
   $c = ConvertTo-TsConfig ([pscustomobject]@{ extraHolidays = @('2026-12-28'); extraEarlyCloses = @('2026-12-29') })
   Should ($null -eq (Get-TsSession ([datetime]'2026-12-28') $c)) 'extra holiday'; Should (Get-TsSession ([datetime]'2026-12-29') $c).Early 'extra early close'
 }
@@ -662,6 +677,14 @@ Test 'view: next operation, countdown and market text' {
   ShouldEq (Get-TsMarketText $c ([datetime]'2026-12-25T10:00')).Text 'Closed today · Christmas Day' 'holiday'
   ShouldEq (Get-TsMarketText $c ([datetime]'2026-12-07T10:00')).Text 'Open now · 9:30 AM – 4:00 PM ET' 'open'
   ShouldEq (Get-TsMarketText $c ([datetime]'2026-11-27T10:00')).Text 'Open now · 9:30 AM – 1:00 PM ET · early close' 'early'
+  $ms = { param($t) $m = Get-TsMarketStatus $c ([datetime]$t); "$($m.State)|$($m.Note)|$($m.Detail)" }
+  ShouldEq (& $ms '2026-12-07T10:00') 'Open||Closes at 4:00 PM ET' 'open'
+  ShouldEq (& $ms '2026-11-27T10:00') 'Open||Closes early at 1:00 PM ET' 'early close'
+  ShouldEq (& $ms '2026-11-27T08:00') 'Closed|Early close today|Opens at 9:30 AM ET' 'before an early-close day'
+  ShouldEq (& $ms '2026-12-07T17:00') 'Closed||Opens tomorrow 9:30 AM ET' 'after the close'
+  ShouldEq (& $ms '2026-12-11T17:00') 'Closed||Opens Mon 9:30 AM ET' 'Friday evening'
+  ShouldEq (& $ms '2026-12-12T10:00') 'Closed||Opens Mon 9:30 AM ET' 'weekend (no note)'
+  ShouldEq (& $ms '2026-12-25T10:00') 'Closed|Christmas Day|Opens Mon 9:30 AM ET' 'holiday'
   ShouldEq (Format-TsTime ([datetime]'2026-12-07T09:10')) '9:10 AM ET' 'time'
   ShouldEq "$(Format-TsDuration ([timespan]'00:00:30'))|$(Format-TsDuration ([timespan]'00:05:00'))|$(Format-TsDuration ([timespan]'05:28:10'))" 'less than a minute|5 min|5 h 28 min' 'durations'
 }

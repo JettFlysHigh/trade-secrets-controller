@@ -27,7 +27,8 @@ follow [Install](#install).
 - Starts the bot at 09:10 Eastern Time on trading days and confirms it started, with up to two retries 5 minutes
   apart.
 - Shuts it down after the close (16:10 ET, or 13:10 on early-close days) once it isn't handling an alert or trade. If
-  it's still busy at 19:00 ET, it's left running and you get a notification.
+  it's still busy at the shutdown deadline (17:00 ET by default, 14:00 on early-close days), it's never forced: it's
+  left running and you get a notification.
 - Knows the NYSE calendar: weekends, holidays and early closes, from any time zone.
 - Steps aside when you take over: if you stop the bot yourself, it stays off until the next trading day, and a Trade
   Secrets window you opened yourself is never started or stopped during the session.
@@ -281,7 +282,7 @@ File Explorer's address bar), or the controller's own folder in portable mode. *
 |---|---|---|
 | `exePath` | found by Setup | Full path of the bot's `.exe` |
 | `launchAtET` / `lastLaunchAtET` | `09:10` / `15:30` | Automatic start time, and no automatic (re)starts after this |
-| `closeAfterMinutes` / `closeGiveUpAtET` | `10` / `19:00` | Wait after the close, and the shutdown deadline |
+| `closeAfterMinutes` / `closeGiveUpAtET` | `10` / `17:00` | Wait after the close, and the shutdown deadline (set for a 4:00 PM close; on early-close days it moves earlier by the same amount) |
 | `maxLaunchesPerDay` / `maxStartAttemptsPerDay` | `3` / `3` | Daily limits (no restart loops) |
 | `memoryRestartDuringSession` / `memoryRestartLimitMB` | `false` / `4000` | Optional restart while idle during market hours when the page memory is above the limit |
 | `extraHolidays` / `extraEarlyCloses` | `[]` | `yyyy-MM-dd` NYSE closures or 13:00 ET closes the built-in calendar misses |
