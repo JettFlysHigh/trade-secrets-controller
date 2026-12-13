@@ -55,9 +55,14 @@ Windows.
 2. **Download the controller.** Open the [latest release](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest), scroll to **Assets** and click
    **`TradeSecretsController-<version>.zip`** (for example `TradeSecretsController-1.1.2.zip`). Don't use the
    "Source code" files: they're for developers.
-3. **Unblock the download (recommended).** In your Downloads folder, right-click the ZIP > **Properties**. If there's
-   an **Unblock** checkbox at the bottom, tick it and click **OK**. This removes Windows' "downloaded from the
-   internet" mark, so it doesn't warn you when Setup runs. Only do this for a file you downloaded from the release page above.
+3. **Verify and unblock the download.** Make sure you downloaded the ZIP from the official GitHub release page. You can
+   review its VirusTotal report and optionally verify its digital fingerprint in the [Is it safe?](#is-it-safe)
+   section below.
+
+   Windows may display a security warning because the controller is not digitally signed. If you trust the download,
+   right-click the ZIP, select **Properties**, tick **Unblock** if available, and click **OK** before extracting.
+
+   If your antivirus detects a threat, do not run the file.
 4. **Open the install folder.** Open File Explorer, click the address bar at the top, paste
    `%LOCALAPPDATA%\Programs` and press **Enter**. Then click the address bar again and copy the folder path it now
    shows (**Ctrl+C**). *(If Windows can't find that folder, paste `%LOCALAPPDATA%` instead, then right-click an empty
@@ -198,13 +203,14 @@ That reduces risk, but no scan or check can guarantee that software is completel
 
 ### Windows security warnings
 
-The scripts aren't digitally signed (signing certificates cost money) and are new to Windows' reputation check, so
-Windows may show
-a warning when you open `Setup.cmd`, such as **"Windows protected your PC"** or **"Open File - Security Warning"**.
-That means Windows doesn't recognize the file, not that it found a problem. Unblocking the ZIP before extracting
-(install step 3) avoids it. If you still see it, don't click through: delete the extracted folder, unblock the ZIP
-(step 3), then extract it again (step 5). If Microsoft Defender or your antivirus reports a threat, don't run it:
-please [report it](SECURITY.md) instead.
+The controller isn't digitally signed (signing certificates cost money), so Windows may show a warning when you open
+`Setup.cmd`, such as **"Windows protected your PC"** or **"Open File - Security Warning"**. That means Windows doesn't
+recognize the file, not that it found a problem.
+
+To avoid the warning, unblock the ZIP before extracting it, as described in [install step 3](#install). If you already
+extracted it, delete the extracted folder, unblock the ZIP, then extract it again (step 5).
+
+If Microsoft Defender or your antivirus detects a threat, do not run the file, and please [report it](SECURITY.md).
 
 ### What it accesses
 
