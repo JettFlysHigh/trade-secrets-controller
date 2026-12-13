@@ -3,6 +3,46 @@
 Implementation notes for developers and reviewers. The user-facing summary of each release is in
 [CHANGELOG.md](../CHANGELOG.md) and on the GitHub release page; the full history is in the pull requests and commits.
 
+## 1.1.2 - 2026-12-12
+
+- `Get-TsTickResult`, session branch, bot running but `started = false`: new state field `seenStartedPid` (the window
+  process seen with `started = true` this session; reset daily, on a manual close, on our own close and when a memory
+  restart stops but can't close). If that process is still there, or the old `ownedPid` + `startedByScheduler` pair
+  holds (state written by 1.1.1), it's a manual stop (override, as before). Otherwise `Invoke-TsStartStep` presses
+  Start in the open window (no launch; same attempt limit, latest start time, one-window and one-copy checks). The
+  "opened by hand, left alone" branch is gone. Past the latest start time it's noted once and left alone.
+- Override day: `overrideDate` is now checked after the schedule. During the session, one window, one copy and a valid
+  status with `started = true` clear today's override ("Bot manually started — automation resumed"), so the
+  after-close shutdown applies again. Two windows or an unreadable status keep the override.
+- `Invoke-TsStartStep` takes ownership when it pressed Start (also in a window it didn't open) and records
+  `seenStartedPid`. `Invoke-TsManual Start` reports whether it lifted a pause.
+- Activity texts: "Bot started — scheduled start.", "Bot already running — no action needed." (once per day and
+  process), "Bot manually stopped — automation paused for today.", "Trade Secrets manually closed — automation paused
+  for today.", "Bot manually started — automation resumed.", "Bot stopped — scheduled shutdown.", "Bot restarted —
+  after a crash." with a preceding "Unexpected bot closure — Trade Secrets recorded a crash…" entry and a one-time
+  toast.
+- First check of the session (`sessionBegun`, reset daily): if `launchedAt` is before the launch window (a manual
+  Start bot before 09:10), the session-tracking fields are forgotten, so stopping or closing the bot before the session
+  doesn't cancel the scheduled start.
+- When none of the running processes were seen at the previous check (you reopened the app), `seenPids`, `seenSince`
+  and (if not owned) `launchedAt` restart, so an earlier crash or PC restart can't turn your later close into a
+  "recovery".
+- Crash or PC restart during the session: an Activity entry (and, for a crash, a notification) keyed by the time the
+  instance was first seen; it no longer promises a restart, and it also appears after the latest start time.
+- `Invoke-TsTick` writes a non-idle result to the technical log only when it differs from the previous run's result.
+- `Get-TsView`: an open but not started bot counts as not running for the next-operation countdown (next 5-minute
+  check) and says it will be started at the next check when that's true (one window, attempts left, not a stop of
+  the scheduler's own start); the override banner names the next start. The main window's Last activity shows the
+  event before the dash; the full text is in its tooltip and in Activity.
+- Shared resource dictionary: implicit `ScrollBar` style (6 px, no arrow buttons, transparent track, `Track` with a
+  rounded `ScrollThumb` in `SubtlePressed`, `Text3` on hover, `Text2` while dragging), opacity 0 unless the parent
+  `ScrollViewer` has the mouse over it or keyboard focus within it. Covers the Activity list and ComboBox dropdowns.
+- Tests: 16 new (open-not-started start, its limits and latest start time, already running, stopping a self-started
+  bot, opening/closing before the session, a manual Start bot before the session, a close after reopening following a
+  PC restart, a crash after the latest start time, resuming on an override day and its refusals, two windows not
+  started, log de-duplication, dry run, the control window being read-only, the scroll bar). An independent review of
+  the change found no way for Start to be pressed when it shouldn't; its other findings are fixed above.
+
 ## 1.1.1 - 2026-12-12
 
 - Activity window: the `Log` button is gone; Technical details has a Quiet-style **View technical log** button (bottom

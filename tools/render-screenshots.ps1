@@ -14,11 +14,11 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("tsc-shots-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
 $hist = @(
-  @{ at = '2026-12-07T09:10:41'; outcome = 'ok'; text = 'Started automatically.' }
-  @{ at = '2026-12-04T16:10:22'; outcome = 'ok'; text = 'Shut down after the close.' }
-  @{ at = '2026-12-04T09:10:38'; outcome = 'ok'; text = 'Started automatically.' }
-  @{ at = '2026-12-03T16:10:19'; outcome = 'ok'; text = 'Shut down after the close.' }
-  @{ at = '2026-12-03T09:15:44'; outcome = 'ok'; text = 'Started automatically.' }
+  @{ at = '2026-12-07T09:10:41'; outcome = 'ok'; text = 'Bot started — scheduled start.' }
+  @{ at = '2026-12-04T16:10:22'; outcome = 'ok'; text = 'Bot stopped — scheduled shutdown.' }
+  @{ at = '2026-12-04T09:10:38'; outcome = 'ok'; text = 'Bot started — scheduled start.' }
+  @{ at = '2026-12-03T16:10:19'; outcome = 'ok'; text = 'Bot stopped — scheduled shutdown.' }
+  @{ at = '2026-12-03T09:15:44'; outcome = 'ok'; text = 'Bot started — scheduled start.' }
   @{ at = '2026-12-03T09:12:05'; outcome = 'fail'; text = "Automatic start failed: Trade Secrets opened, but its status didn't respond within 2 minutes. Retrying in 5 minutes." }
 )
 $cfg = [ordered]@{ enabled = $true; launchAtET = '09:10'; lastLaunchAtET = '15:30'; closeAfterMinutes = 10; closeGiveUpAtET = '17:00'
@@ -37,7 +37,7 @@ $scenarios = @(
      cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T10:40:00'; ownedPid = 4242; startedByScheduler = $true; launches = 1; startAttempts = 1; last = $hist[0]; history = $hist } }
   @{ name = 'paused'; window = 'Main'; fx = @{ now = '2026-12-07T11:05:00'; running = $false }
      cfg = @{ overrideDate = '2026-12-07' }; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T11:05:00'
-       last = @{ at = '2026-12-07T11:03:12'; outcome = 'ok'; text = 'Bot stopped. Automation paused for today.' }; history = @(@{ at = '2026-12-07T11:03:12'; outcome = 'ok'; text = 'Bot stopped. Automation paused for today.' }) + $hist } }
+       last = @{ at = '2026-12-07T11:03:12'; outcome = 'ok'; text = 'Bot manually stopped — automation paused for today.' }; history = @(@{ at = '2026-12-07T11:03:12'; outcome = 'ok'; text = 'Bot manually stopped — automation paused for today.' }) + $hist } }
   @{ name = 'closed'; window = 'Main'; fx = @{ now = '2026-12-12T13:20:00'; running = $false }
      cfg = @{}; state = @{ day = '2026-12-12'; lastRun = '2026-12-12T13:20:00'; last = $hist[1]; history = $hist } }
   @{ name = 'starting'; window = 'Main'; fx = @{ now = '2026-12-07T09:10:20'; running = $true; started = $false; action = 'Loading' }
