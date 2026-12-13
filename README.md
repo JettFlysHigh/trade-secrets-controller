@@ -7,7 +7,7 @@
 A Windows add-on that starts the Trade Secrets trading bot before the market opens on trading days and shuts it down
 after the close. A small control window shows what it's doing and lets you start, stop or pause it.
 
-<p align="center"><img src="screenshots/running@150.png" width="384" alt="The Trade Secrets Control window while the bot is running"></p>
+<p align="center"><img src="screenshots/running-large.png" width="384" alt="The Trade Secrets Control window while the bot is running"></p>
 
 > **Unofficial.** This controller is a separate, free add-on made by a Trade Secrets user. It isn't made, endorsed or
 > supported by the makers of Trade Secrets and contains none of their code. You still need the official **Trade
