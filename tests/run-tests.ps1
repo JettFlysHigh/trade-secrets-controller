@@ -897,7 +897,7 @@ Test 'install: install, repair, update from another folder (settings carried ove
     # New copy B with its own (empty) data folder: plan first, then the update.
     $b = New-TsCopy (Join-Path $box.Dir 'new'); $eb = & $box.Env $b
     $r = Run-Child "& '$b\install.ps1' -PlanOnly | Out-String" $eb; ShouldEq $r.Code 0 "plan: $($r.Out)"
-    ShouldLike $r.Out "*copy settings, state and activity log from $a*" 'plan shows the carry-over'; ShouldLike $r.Out '*update task*' 'plan updates the task'
+    ShouldLike $r.Out "*copy settings, state and technical log from $a*" 'plan shows the carry-over'; ShouldLike $r.Out '*update task*' 'plan updates the task'
     Should (-not (Test-Path (Join-Path $b 'config.json'))) 'plan wrote nothing'; Should (Test-TsSameFolder (Get-TaskFolder @(Get-SandboxTasks $box)[0]) $a) 'plan left the task'
     $r = Run-Child "& '$b\install.ps1'" $eb; ShouldEq $r.Code 0 "update: $($r.Out)"
     $cb = Read-TsJson (Join-Path $b 'config.json'); ShouldEq $cb.launchAtET '09:15' 'settings carried over'; ShouldEq $cb.taskPath $box.TaskPath 'task folder carried over'

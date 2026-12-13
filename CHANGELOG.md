@@ -9,6 +9,17 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-12
+
+### Changed
+- **View technical log** moved from Activity to **Settings** > **Technical details**, where the other troubleshooting
+  information is. It still opens the detailed log in Notepad. Activity now shows only the plain-English history.
+- When nothing has happened recently, Activity and the main window say "No recent activity".
+- **Technical details** shows and copies folder locations as `%LOCALAPPDATA%\...` instead of your Windows user name, so
+  you can share it in a bug report without revealing it.
+
+Developers: the technical details of this release are in [docs/TECHNICAL-CHANGES.md](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/docs/TECHNICAL-CHANGES.md#111---2026-12-12).
+
 ## [1.1.0] - 2026-12-12
 
 Install over 1.0.2 as usual: your settings, activity history and automatic schedule are kept.
@@ -159,7 +170,8 @@ is replaced by `src/VERSION`.
 | 2026-12-10 | `d282988` | Control window: refinement pass |
 | 2026-12-10 | `3b21227` | Own taskbar button and icon instead of PowerShell's |
 
-[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.1.1
 [1.1.0]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.1.0
 [1.0.2]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.2
 [1.0.1]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.1

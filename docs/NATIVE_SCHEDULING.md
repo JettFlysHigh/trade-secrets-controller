@@ -85,8 +85,9 @@ decision and exits.
   alert or trade. Before pressing Stop, two readings 2 seconds apart must both say so. The app is
   closed only after the status confirms the bot has stopped.
 - **Known limitation:** an alert that arrives between the last check and the Stop press can't be
-  seen from outside. That gap is normally 1–2 seconds, up to about 15 seconds if the window was
-  minimized and has to be restored first. Only the app can close it.
+  seen from outside. The last check is made right before the press, after the window has been
+  restored and the Stop button found, so the gap is one local status request plus the press (not
+  measured on the real app). Only the app can close it.
 - **Manual override:** stopping the bot, or closing an app the controller opened (with no newer crash
   log and no PC restart), pauses automation until the next trading day. An app I opened myself is never
   started or stopped during the session. A shutdown with Windows Fast Startup on doesn't leave a
@@ -120,5 +121,5 @@ The 2026 and 2027 dates are checked by the automated tests.
 |---|---|
 | Scheduling decisions: starts, retries, limits, overrides, crash and restart recovery, shutdown, cutoff, calendar, daylight saving | Automated tests against a mocked bot ([`tests/run-tests.ps1`](../tests/run-tests.ps1)) |
 | Pressing Start and Stop, closing the app, starting while minimized without stealing focus | Tested on my PC with the real app (v1.3.35) |
-| A full live trading day with the current version | Verified Dec 7, 2026: opened the app and started the bot at 09:10 ET on the first attempt (confirmed by the status); checked every 5 minutes, all "running, Waiting for Monitor Alerts"; stopped and closed (verified) at 16:10 ET once idle. Renderer 313 MB after the start, 460 MB before the close, released on close ([data](evidence/renderer-live-day-2026-12-07-utc.csv)) |
+| A full live trading day | Verified Dec 7, 2026 with an earlier version (Dec 8–10 the same, from its history): opened the app and started the bot at 09:10 ET on the first attempt (confirmed by the status); checked every 5 minutes, all "running, Waiting for Monitor Alerts"; stopped and closed (verified) at 16:10 ET once idle. Renderer 313 MB after the start, 460 MB before the close, released on close ([data](evidence/renderer-live-day-2026-12-07-utc.csv)) |
 | Recovery from a real crash or PC restart | Not verified live yet; neither has happened during a scheduled day. Covered by the automated tests only |

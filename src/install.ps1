@@ -3,7 +3,7 @@
 #     you are signed in (the bot is a desktop app), one instance at a time
 #   - "Trade Secrets Control" shortcuts in the Start menu (All apps) and on the desktop
 # Running it again is safe: the task and the shortcuts are updated in place (never duplicated) and your settings and
-# activity log are kept. Running it from a newer copy in another folder is an update: the task and the shortcuts move
+# technical log are kept. Running it from a newer copy in another folder is an update: the task and the shortcuts move
 # to the new copy, and settings kept next to the old copy's scripts are copied over (the old copy is not changed).
 # A fresh install starts with automatic scheduling OFF; turn it on in the control window.
 #
@@ -38,7 +38,7 @@ if ($Status) {
   "This copy          $PSScriptRoot (version $version)"
   "Data folder        $TsRoot$(if (& $here $TsRoot) { ' (portable: next to the scripts)' })"
   foreach ($f in 'config.json', 'state.json') { '  {0,-16} {1}' -f $f, $(if (Test-Path -LiteralPath (Join-Path $TsRoot $f)) { 'present' } else { 'not created yet' }) }
-  $log = Get-TsLogFile; '  {0,-16} {1}' -f 'activity log', $(if (Test-Path -LiteralPath $log) { $log } else { "not created yet ($log)" })
+  $log = Get-TsLogFile; '  {0,-16} {1}' -f 'technical log', $(if (Test-Path -LiteralPath $log) { $log } else { "not created yet ($log)" })
   if ($cfgErr) { "Settings           ERROR: $cfgErr" }
   elseif (Test-Path -LiteralPath $TsConfigFile) {
     $sched = if (-not $c.enabled) { 'off' } elseif ($c.pausedUntil -and (Get-TsNowET) -lt [datetime]$c.pausedUntil) { "paused until $($c.pausedUntil) ET" } else { 'on' }
@@ -109,7 +109,7 @@ if (-not $c.exePath) {   # not given: look in the usual places for the official 
 if (-not $c.exePath) { $p = Get-TsBotProcesses | Where-Object Path | Select-Object -First 1; if ($p) { $c.exePath = $p.Path } }
 if ($PlanOnly) {
   "Plan for the copy in $PSScriptRoot (version $version). Nothing is changed."
-  if ($migrateFrom) { "- copy settings, state and activity log from $migrateFrom to $TsRoot (the old copy is not changed)" }
+  if ($migrateFrom) { "- copy settings, state and technical log from $migrateFrom to $TsRoot (the old copy is not changed)" }
   "- settings: $TsConfigFile$(if (Test-Path -LiteralPath $TsConfigFile) { ' (kept)' } elseif (-not $migrateFrom) { ' (new, automatic scheduling off)' })"
   if ($target -and (& $here $target[0].Folder)) { "- re-register task $($c.taskPath)$($c.taskName) (already runs this copy)" }
   elseif ($target) { "- update task $($c.taskPath)$($c.taskName) (now runs $($target[0].Folder)) to run this copy" } else { "- register task $($c.taskPath)$($c.taskName) to run this copy" }
@@ -144,7 +144,7 @@ try {
   }
   Write-TsJson $TsConfigFile $c
 } finally { Exit-TsLock $l }
-if ($migrateFrom) { "settings, state and activity log copied from $migrateFrom" }
+if ($migrateFrom) { "settings, state and technical log copied from $migrateFrom" }
 "settings: $TsConfigFile (exePath $(if ($c.exePath) { 'set' } else { 'NOT SET - start Trade Secrets once, or re-run with -ExePath' }))"
 
 # ---- 4. scheduled task (one, updated in place) ----
