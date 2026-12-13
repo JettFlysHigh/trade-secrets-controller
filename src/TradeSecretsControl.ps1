@@ -487,14 +487,10 @@ $mainXaml = @"
           <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE81C;" Margin="0,1,7,0" VerticalAlignment="Center"/><AccessText Text="_Activity" VerticalAlignment="Center"/></StackPanel>
         </Button>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button x:Name="BtnUpdate" Style="{StaticResource Quiet}" Visibility="Collapsed" AutomationProperties.Name="Update available, open Settings">
-          <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="$($Theme.Focus)" Margin="0,1,7,0" VerticalAlignment="Center"/><TextBlock Text="Update available" Foreground="$($Theme.Focus)" VerticalAlignment="Center"/></StackPanel>
-        </Button>
-        <Button x:Name="BtnSettings" Style="{StaticResource Quiet}" AutomationProperties.Name="Settings">
-          <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE713;" Margin="0,1,7,0" VerticalAlignment="Center"/><AccessText Text="S_ettings" VerticalAlignment="Center"/></StackPanel>
-        </Button>
-      </StackPanel>
+      <Button x:Name="BtnSettings" Style="{StaticResource Quiet}" HorizontalAlignment="Right" AutomationProperties.Name="Settings">
+        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="13" Text="&#xE713;" Margin="0,1,7,0" VerticalAlignment="Center"/><AccessText Text="S_ettings" VerticalAlignment="Center"/>
+          <Ellipse x:Name="UpdateDot" Width="7" Height="7" Fill="$($Theme.Focus)" Margin="7,1,0,0" VerticalAlignment="Center" Visibility="Collapsed"/></StackPanel>
+      </Button>
     </Grid>
   </StackPanel>
 </Window>
@@ -504,7 +500,7 @@ $script:E = @{}
 foreach ($n in 'BotDot', 'StatusTitle', 'StatusSub', 'SchedDot', 'SchedValue', 'SchedSub', 'Banner', 'BannerIcon', 'BannerText', 'NextLabel', 'NextCountdown', 'NextValue', 'NextSub', 'NextSide',
   'Strip', 'StripSession', 'StripAuto', 'StripTail', 'StripNow', 'MemLabel', 'LegMarketSw', 'LegMarketName', 'LegMarket', 'LegBotSw', 'LegBotName', 'LegBot', 'ClosedNote', 'BtnLast', 'BtnBot', 'BtnBotIcon', 'BtnBotText', 'BtnPause', 'BtnPauseIcon', 'BtnPauseText',
   'MsgPanel', 'MsgText', 'MsgButtons', 'MsgConfirm', 'MsgCancel', 'MarketValue', 'MarketSub', 'MarketDot', 'MarketNote', 'MarketRow', 'MemoryBar', 'MemoryValue', 'MemoryTrack', 'MemFill', 'MemRest', 'MemoryOff', 'LastValue', 'LastWhen',
-  'BtnActivity', 'BtnSettings', 'BtnUpdate') { $E[$n] = $W.FindName($n) }
+  'BtnActivity', 'BtnSettings', 'UpdateDot') { $E[$n] = $W.FindName($n) }
 [Windows.Automation.AutomationProperties]::SetName($E.StatusTitle, 'Bot status')
 [Windows.Automation.AutomationProperties]::SetName($E.SchedValue, 'Scheduling')
 [Windows.Automation.AutomationProperties]::SetName($E.NextCountdown, 'Time until the next automatic action')
@@ -573,8 +569,10 @@ function Set-Strip($v) {
 function Update-View($data) {
   $script:Data = $data; $v = $data.View
   $up = $data.Update.Available
-  $E.BtnUpdate.Visibility = if ($up) { 'Visible' } else { 'Collapsed' }
-  $E.BtnUpdate.ToolTip = if ($up) { "Version $($up.version) is available (you have $TsVersion). Open Settings to download it." } else { $null }
+  # Update available: a dot beside Settings (gone once that version or a newer one is installed).
+  $E.UpdateDot.Visibility = if ($up) { 'Visible' } else { 'Collapsed' }
+  $E.BtnSettings.ToolTip = if ($up) { "Update available: version $($up.version) (you have $TsVersion)" } else { $null }
+  [Windows.Automation.AutomationProperties]::SetName($E.BtnSettings, $(if ($up) { "Settings, update available: version $($up.version)" } else { 'Settings' }))
   # Bot cell
   $E.BotDot.Fill = Get-ToneBrush $v.StatusTone; $E.StatusTitle.Text = if ($v.StatusTitle -eq 'Status unavailable') { 'Not responding' } else { $v.StatusTitle }
   $E.StatusSub.Text = if ($v.StatusTitle -eq 'Status unavailable') { 'Open, but not answering' } else { $v.StatusSub }; $E.StatusSub.Visibility = if ($v.StatusSub) { 'Visible' } else { 'Collapsed' }
@@ -830,84 +828,104 @@ function Get-LocalHint([string]$hhmm) {
 }
 function Show-Settings([switch]$NoDialog, [switch]$Updates) {
   $c = try { Get-TsConfig } catch { ConvertTo-TsConfig $null }
-  $row = { param($name, $label, $help, $control)
+  # One row: label (secondary information in its tooltip and help text) on the left, the control on the right.
+  $row = { param($name, $label, $tip, $control)
 @"
-    <Grid Margin="0,8,0,0">
+    <Grid Margin="0,10,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="124"/></Grid.ColumnDefinitions>
-      <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+      <StackPanel Margin="0,0,14,0" VerticalAlignment="Center" Background="Transparent" ToolTip="$tip">
         <TextBlock Text="$label" FontSize="13" Foreground="$($Theme.Text)"/>
-        <TextBlock x:Name="${name}Help" Text="$help" FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0"/>
+        <TextBlock x:Name="${name}Help" FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="Collapsed"/>
       </StackPanel>
       $control
     </Grid>
 "@ }
+  $divider = "<Rectangle Height=`"1`" Fill=`"$($Theme.Line)`" Margin=`"0,16,0,0`"/>"
+  $tipLast = 'No automatic starts or restarts after this time.'
+  $tipDelay = 'How long after the market closes the bot is shut down. It stops only when no alert or trade is running.'
+  $tipDeadline = 'If the bot is still busy at this time, it keeps running and you get a notification. It is never forced to stop. On early-close days the deadline moves earlier by the same amount.'
+  $tipUpd = 'Checks GitHub for a newer version once a day and lets you know. Nothing is downloaded or installed unless you click Download.'
   $x = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   Title="Settings - Trade Secrets Control" Width="440" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
   Background="$($Theme.Bg)" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
-  <StackPanel Margin="22,18,22,16">
-    <TextBlock Text="All times are US Eastern (ET). Holidays and early closes are handled automatically." FontSize="12" Foreground="$($Theme.Text2)" TextWrapping="Wrap"/>
+  <StackPanel Margin="22,16,22,16">
+    <TextBlock Text="All times are Eastern (ET)." FontSize="12" Foreground="$($Theme.Text2)" Background="Transparent"
+      ToolTip="Market holidays and early closes are handled automatically."/>
 
-    <TextBlock Style="{StaticResource Section}" Text="Automatic scheduling"/>
-    <CheckBox x:Name="Enabled" Margin="0,4,0,0" AutomationProperties.Name="Automatic scheduling">
-      <StackPanel><TextBlock Text="Start and stop automatically" FontSize="13"/><TextBlock Text="On trading days only" FontSize="11.5" Foreground="$($Theme.Text3)" Margin="0,2,0,0"/></StackPanel>
+    <TextBlock Style="{StaticResource Section}" Text="Automatic scheduling" Margin="0,16,0,0"/>
+    <CheckBox x:Name="Enabled" Margin="0,8,0,0" AutomationProperties.Name="Start and stop automatically" AutomationProperties.HelpText="On trading days only">
+      <StackPanel><TextBlock Text="Start and stop automatically" FontSize="13"/><TextBlock Text="Trading days only" FontSize="11.5" Foreground="$($Theme.Text3)" Margin="0,2,0,0"/></StackPanel>
     </CheckBox>
-$(& $row 'Launch' 'Start time' '' '<ComboBox x:Name="Launch" Grid.Column="1" AutomationProperties.Name="Start time, ET"/>')
-$(& $row 'LastLaunch' 'Latest start time' 'No automatic starts or restarts after this' '<ComboBox x:Name="LastLaunch" Grid.Column="1" AutomationProperties.Name="Latest start, ET"/>')
+$(& $row 'Launch' 'Start time' 'When the bot is started on trading days.' '<ComboBox x:Name="Launch" Grid.Column="1" AutomationProperties.Name="Start time, ET"/>')
+$(& $row 'LastLaunch' 'Latest start time' $tipLast "<ComboBox x:Name=`"LastLaunch`" Grid.Column=`"1`" AutomationProperties.Name=`"Latest start time, ET`" AutomationProperties.HelpText=`"$tipLast`" ToolTip=`"$tipLast`"/>")
+    $divider
 
-    <TextBlock Style="{StaticResource Section}" Text="Shutdown"/>
-$(& $row 'CloseAfter' 'Shutdown delay' 'After the market closes. It stops only when no alert or trade is running.' '<ComboBox x:Name="CloseAfter" Grid.Column="1" AutomationProperties.Name="Stop after the close, minutes"/>')
-$(& $row 'GiveUp' 'Shutdown deadline' 'Still busy then? It stays on and you''re notified. Earlier on early-close days.' '<ComboBox x:Name="GiveUp" Grid.Column="1" AutomationProperties.Name="Stop trying at, ET"/>')
+    <TextBlock Style="{StaticResource Section}" Text="Shutdown" Margin="0,16,0,0"/>
+$(& $row 'CloseAfter' 'Shutdown delay' $tipDelay "<ComboBox x:Name=`"CloseAfter`" Grid.Column=`"1`" AutomationProperties.Name=`"Shutdown delay after the close`" AutomationProperties.HelpText=`"$tipDelay`" ToolTip=`"$tipDelay`"/>")
+$(& $row 'GiveUp' 'Shutdown deadline' $tipDeadline "<ComboBox x:Name=`"GiveUp`" Grid.Column=`"1`" AutomationProperties.Name=`"Shutdown deadline, ET`" AutomationProperties.HelpText=`"$tipDeadline`" ToolTip=`"$tipDeadline`"/>")
+    <TextBlock Text="The bot only shuts down when idle. If it's still busy at the deadline, it keeps running and you're notified." FontSize="11.5"
+      Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,10,0,0"/>
+    $divider
 
-    <TextBlock Style="{StaticResource Section}" Text="Memory"/>
-    <CheckBox x:Name="MemRestart" Margin="0,4,0,0" AutomationProperties.Name="Automatic memory restart">
-      <StackPanel><TextBlock Text="Automatic memory restart" FontSize="13"/>
-        <TextBlock x:Name="MemHelp" FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+    <TextBlock Style="{StaticResource Section}" Text="Memory" Margin="0,16,0,0"/>
+    <CheckBox x:Name="MemRestart" Margin="0,8,0,0" AutomationProperties.Name="Automatic memory restart">
+      <StackPanel Background="Transparent"><TextBlock Text="Automatic memory restart" FontSize="13"/>
+        <TextBlock x:Name="MemHelp" FontSize="11.5" Foreground="$($Theme.Text3)" Margin="0,2,0,0"/></StackPanel>
     </CheckBox>
+    $divider
 
-    <TextBlock x:Name="UpdSection" Style="{StaticResource Section}" Text="Updates"/>
-    <CheckBox x:Name="UpdNotify" Margin="0,4,0,0" AutomationProperties.Name="Update notifications">
-      <StackPanel><TextBlock Text="Update notifications" FontSize="13"/>
-        <TextBlock Text="Checks GitHub once a day and tells you when a new version is out. Nothing is installed automatically." FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+    <TextBlock x:Name="UpdSection" Style="{StaticResource Section}" Text="Updates" Margin="0,16,0,0"/>
+    <CheckBox x:Name="UpdNotify" Margin="0,8,0,0" AutomationProperties.Name="Update notifications" AutomationProperties.HelpText="$tipUpd" ToolTip="$tipUpd">
+      <TextBlock Text="Update notifications" FontSize="13"/>
     </CheckBox>
-    <Grid Margin="0,10,0,0">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
-        <TextBlock x:Name="UpdTitle" FontSize="13" TextWrapping="Wrap"/>
-        <TextBlock x:Name="UpdSub" FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,2,0,0"/>
+    <Border Margin="0,10,0,0" Padding="14,10,12,10" CornerRadius="8" Background="$($Theme.S1)" BorderBrush="$($Theme.Line)" BorderThickness="1">
+      <StackPanel>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+            <TextBlock x:Name="UpdInstalled" FontSize="11.5" Foreground="$($Theme.Text3)"/>
+            <TextBlock x:Name="UpdTitle" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" Background="Transparent"/>
+          </StackPanel>
+          <Button x:Name="UpdAction" Grid.Column="1" Style="{StaticResource Secondary}" MinWidth="110" Height="32" VerticalAlignment="Center"><AccessText x:Name="UpdActionText"/></Button>
+        </Grid>
+        <Grid x:Name="UpdProgressRow" Margin="0,10,0,2" Visibility="Collapsed">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid Height="4" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions><ColumnDefinition x:Name="UpdFill" Width="0*"/><ColumnDefinition x:Name="UpdRest" Width="1*"/></Grid.ColumnDefinitions>
+            <Rectangle Grid.ColumnSpan="2" RadiusX="2" RadiusY="2" Fill="$($Theme.SubtleHover)"/>
+            <Rectangle RadiusX="2" RadiusY="2" Fill="$($Theme.Accent)"/>
+          </Grid>
+          <TextBlock x:Name="UpdPercent" Grid.Column="1" FontSize="11.5" Foreground="$($Theme.Text2)" Margin="10,0,0,0" MinWidth="34" TextAlignment="Right"/>
+        </Grid>
+        <TextBlock x:Name="UpdSub" FontSize="11.5" Foreground="$($Theme.Text3)" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+        <TextBlock x:Name="UpdSteps" FontSize="11.5" Foreground="$($Theme.Text2)" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
       </StackPanel>
-      <Button x:Name="UpdAction" Grid.Column="1" Style="{StaticResource Secondary}" MinWidth="124" VerticalAlignment="Center"><AccessText x:Name="UpdActionText"/></Button>
-    </Grid>
-    <Grid x:Name="UpdProgressRow" Margin="0,10,0,0" Visibility="Collapsed">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Grid Height="4" VerticalAlignment="Center">
-        <Grid.ColumnDefinitions><ColumnDefinition x:Name="UpdFill" Width="0*"/><ColumnDefinition x:Name="UpdRest" Width="1*"/></Grid.ColumnDefinitions>
-        <Rectangle Grid.ColumnSpan="2" RadiusX="2" RadiusY="2" Fill="$($Theme.SubtleHover)"/>
-        <Rectangle RadiusX="2" RadiusY="2" Fill="$($Theme.Accent)"/>
-      </Grid>
-      <TextBlock x:Name="UpdPercent" Grid.Column="1" FontSize="11.5" Foreground="$($Theme.Text2)" Margin="10,0,0,0" MinWidth="34" TextAlignment="Right"/>
-    </Grid>
-    <TextBlock x:Name="UpdSteps" FontSize="12" Foreground="$($Theme.Text2)" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
-    <StackPanel Orientation="Horizontal" Margin="-15.5,4,0,0">
-      <Button x:Name="UpdRepo" Style="{StaticResource Quiet}" Height="26" FontSize="11.5" AutomationProperties.Name="Open the GitHub page"
-        ToolTip="The project's page on GitHub: source code, documentation and security information">
-        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE71B;" Margin="0,1,6,0" VerticalAlignment="Center"/><TextBlock Text="GitHub page" VerticalAlignment="Center"/></StackPanel>
+    </Border>
+    <Grid Margin="-15.5,4,-15.5,0">
+      <Button x:Name="UpdCheck" Style="{StaticResource Quiet}" Height="28" FontSize="11.5" HorizontalAlignment="Left" AutomationProperties.Name="Check for updates"
+        ToolTip="Ask GitHub now whether a newer version is available">
+        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE72C;" Margin="0,1,6,0" VerticalAlignment="Center"/><AccessText x:Name="UpdCheckText" Text="Check for _updates" VerticalAlignment="Center"/></StackPanel>
       </Button>
-      <Button x:Name="UpdNotes" Style="{StaticResource Quiet}" Height="26" FontSize="11.5" Margin="-12,0,0,0" AutomationProperties.Name="Open the latest release"
-        ToolTip="Release notes, downloads and SHA-256 checksums, to check or download it yourself">
-        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE8A5;" Margin="0,1,6,0" VerticalAlignment="Center"/><TextBlock Text="Latest release" VerticalAlignment="Center"/></StackPanel>
-      </Button>
-    </StackPanel>
-
-    <TextBlock x:Name="Error" FontSize="12.5" Foreground="$($Theme.Fail)" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
-    <Grid Margin="0,18,0,0">
-      <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom">
-        <TextBlock x:Name="Version" Text="Version $([Security.SecurityElement]::Escape($TsVersion))" FontSize="11" Foreground="$($Theme.Text3)"/>
-        <Button x:Name="Details" Style="{StaticResource Quiet}" Height="26" Margin="-15.5,2,0,0" HorizontalAlignment="Left" FontSize="11.5"
-          AutomationProperties.Name="Technical details" ToolTip="Version, file locations and other information for troubleshooting">
-          <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE946;" Margin="0,1,6,0" VerticalAlignment="Center"/><AccessText Text="_Technical details" VerticalAlignment="Center"/></StackPanel>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="UpdRepo" Style="{StaticResource Quiet}" Height="28" FontSize="11.5" AutomationProperties.Name="Open the GitHub page"
+          ToolTip="The project's page on GitHub: source code, documentation and security information">
+          <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE8A7;" Margin="0,1,6,0" VerticalAlignment="Center"/><TextBlock Text="GitHub" VerticalAlignment="Center"/></StackPanel>
+        </Button>
+        <Button x:Name="UpdNotes" Style="{StaticResource Quiet}" Height="28" FontSize="11.5" Margin="-14,0,0,0" AutomationProperties.Name="Open the latest release"
+          ToolTip="Release notes, downloads and SHA-256 checksums, to check or download it yourself">
+          <TextBlock Text="Latest release" VerticalAlignment="Center"/>
         </Button>
       </StackPanel>
+    </Grid>
+    $divider
+
+    <TextBlock x:Name="Error" FontSize="12.5" Foreground="$($Theme.Fail)" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+    <Grid Margin="0,14,0,0">
+      <Button x:Name="Details" Style="{StaticResource Quiet}" Height="28" Margin="-15.5,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" FontSize="11.5"
+        AutomationProperties.Name="Technical details" ToolTip="Version $([Security.SecurityElement]::Escape($TsVersion)), file locations and other information for troubleshooting">
+        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE946;" Margin="0,1,6,0" VerticalAlignment="Center"/><AccessText Text="_Technical details" VerticalAlignment="Center"/></StackPanel>
+      </Button>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button x:Name="Cancel" Style="{StaticResource Secondary}" Width="92" Content="_Cancel" IsCancel="True"/>
         <Button x:Name="Save" Style="{StaticResource Primary}" Width="92" Margin="8,0,0,0" Content="_Save" IsDefault="True"/>
@@ -918,7 +936,7 @@ $(& $row 'GiveUp' 'Shutdown deadline' 'Still busy then? It stays on and you''re 
 "@
   $sw = New-TscWindow $x; $f = @{}
   foreach ($n in 'Enabled', 'Launch', 'LaunchHelp', 'LastLaunch', 'CloseAfter', 'GiveUp', 'MemRestart', 'MemHelp', 'Error', 'Save', 'Cancel', 'Details',
-    'UpdSection', 'UpdNotify', 'UpdTitle', 'UpdSub', 'UpdAction', 'UpdActionText', 'UpdProgressRow', 'UpdFill', 'UpdRest', 'UpdPercent', 'UpdSteps', 'UpdRepo', 'UpdNotes') { $f[$n] = $sw.FindName($n) }
+    'UpdSection', 'UpdNotify', 'UpdInstalled', 'UpdTitle', 'UpdSub', 'UpdAction', 'UpdActionText', 'UpdProgressRow', 'UpdFill', 'UpdRest', 'UpdPercent', 'UpdSteps', 'UpdRepo', 'UpdNotes', 'UpdCheck', 'UpdCheckText') { $f[$n] = $sw.FindName($n) }
   $f.Details.Add_Click({ Show-Details -Owner $script:Sw })
   $f.Enabled.IsChecked = [bool]$c.enabled; $f.MemRestart.IsChecked = [bool]$c.memoryRestartDuringSession; $f.UpdNotify.IsChecked = [bool]$c.updateNotifications
   Set-ComboItems $f.Launch (New-TimeItems '04:00' '16:00' $c.launchAtET) $c.launchAtET
@@ -927,7 +945,10 @@ $(& $row 'GiveUp' 'Shutdown deadline' 'Still busy then? It stays on and you''re 
   $mins = [Collections.Generic.List[int]]@(0, 5, 10, 15, 20, 30, 45, 60); if (-not $mins.Contains([int]$c.closeAfterMinutes)) { $mins.Add([int]$c.closeAfterMinutes); $mins.Sort() }
   $mi = foreach ($m in $mins) { $it = New-Object Windows.Controls.ComboBoxItem; $it.Content = $(if ($m -eq 0) { 'Right away' } else { "$m minutes" }); $it.Tag = "$m"; $it }
   Set-ComboItems $f.CloseAfter $mi "$($c.closeAfterMinutes)"
-  $f.MemHelp.Text = "Restarts the bot during market hours above {0:N0} MB, only when idle. Usually not needed: the daily shutdown clears memory." -f [int]$c.memoryRestartLimitMB
+  $gb = [int]$c.memoryRestartLimitMB / 1000.0
+  $f.MemHelp.Text = 'Above {0} GB, when idle' -f $gb.ToString('0.#', [Globalization.CultureInfo]::GetCultureInfo('en-US'))
+  $memTip = "Restarts the bot during market hours if its memory use goes above {0:N0} MB, and only while it isn't handling an alert or trade. Off by default: the daily shutdown already clears memory." -f [int]$c.memoryRestartLimitMB
+  $f.MemRestart.ToolTip = $memTip; [Windows.Automation.AutomationProperties]::SetHelpText($f.MemRestart, $memTip)
   $script:Sf = $f; $script:Sw = $sw
   Initialize-UpdateSection $f $sw $Updates
   $hint = { $h = Get-LocalHint "$($script:Sf.Launch.SelectedItem.Tag)"; $script:Sf.LaunchHelp.Text = $h; $script:Sf.LaunchHelp.Visibility = $(if ($h) { 'Visible' } else { 'Collapsed' }) }
@@ -957,20 +978,19 @@ function Initialize-UpdateSection($f, $sw, [bool]$Focus) {
   }
   $f.UpdRepo.Add_Click({ Start-Process $TsRepoUrl })
   $f.UpdNotes.Add_Click({ Start-Process $(if ($script:Upd.Status.Latest.page) { $script:Upd.Status.Latest.page } else { "$TsRepoUrl/releases/latest" }) })
+  $f.UpdCheck.Add_Click({ if ((Get-UpdPhase) -notin 'checking', 'downloading') { Start-UpdJob 'check' } })
   $f.UpdAction.Add_Click({
     $u = $script:Upd
     switch (Get-UpdPhase) {
-      'available' { Start-UpdJob 'download' }
-      'failed' { if ($u.Status.Available) { Start-UpdJob 'download' } else { Start-UpdJob 'check' } }
       'ready' { Start-Process explorer.exe "/select,`"$(Join-Path $u.Folder 'Setup.cmd')`"" }
-      default { Start-UpdJob 'check' }
+      default { if ($u.Status.Available) { Start-UpdJob 'download' } }
     }
   })
   $t = New-Object Windows.Threading.DispatcherTimer; $t.Interval = [TimeSpan]::FromMilliseconds(150); $script:UpdTimer = $t
   $t.Add_Tick({ Receive-UpdJob })
   $sw.Add_Closed({ $script:Upd.P.Cancel = $true; $script:UpdTimer.Stop() })
   Show-UpdState
-  if ($Focus) { $sw.Add_ContentRendered({ $script:Sf.UpdAction.Focus() | Out-Null; $script:Sf.UpdSection.BringIntoView() }) }
+  if ($Focus) { $sw.Add_ContentRendered({ $(if ($script:Sf.UpdAction.Visibility -eq 'Visible') { $script:Sf.UpdAction } else { $script:Sf.UpdCheck }).Focus() | Out-Null; $script:Sf.UpdSection.BringIntoView() }) }
 }
 function Get-UpdPhase { $u = $script:Upd; if ($u.Phase) { $u.Phase } elseif ($u.Status.Available) { 'available' } else { 'idle' } }
 function Start-UpdJob([string]$Kind) {
@@ -998,27 +1018,35 @@ function Receive-UpdJob {
   Show-UpdState
 }
 function Show-UpdState {
+  # The Updates box: installed version, then one status line and, when there is something to do, one button.
   $f = $script:Sf; $u = $script:Upd; $s = $u.Status; $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US'); $phase = Get-UpdPhase
   $av = $s.Available; $when = ''
   if ($s.CheckedAt) { $d = [datetime]$s.CheckedAt; $when = if ($d.Date -eq (Get-Date).Date) { 'today at ' + $d.ToString('h:mm tt', $ci) } else { $d.ToString('MMM d, h:mm tt', $ci) } }
-  $title = "Version $TsVersion"; $sub = ''; $btn = 'Check for _updates'; $primary = $false; $busy = $false; $tone = $Theme.Text; $steps = ''
+  $title = ''; $tone = $Theme.Text2; $tip = $null; $sub = ''; $steps = ''; $btn = $null; $primary = $false; $checking = $false
   switch ($phase) {
-    'idle' { if ($s.CheckedAt -and -not $s.Error) { $title = "You have the latest version ($TsVersion)"; $sub = "Last checked $when" } elseif ($s.Error) { $sub = "Last check $when didn't work: $($s.Error)" } else { $sub = 'Not checked yet' } }
-    'checking' { $sub = 'Checking GitHub…'; $btn = 'Checking…'; $busy = $true }
-    'checkfailed' { $sub = "Couldn't check: $(if ($u.Error) { $u.Error } else { $s.Error })"; $btn = 'Try _again' }
-    'available' { $title = "Version $($av.version) is available"; $sub = "You have $TsVersion. See what's new under Latest release."; $btn = '_Download update'; $primary = $true }
-    'downloading' { $title = "Downloading version $($av.version)…"; $btn = 'Downloading…'; $busy = $true
-      $sub = switch ($u.P.Step) { 'verify' { 'Checking the SHA-256 checksum…' } 'extract' { 'Verified. Extracting…' } default { 'From the official GitHub release' } } }
-    'ready' { $title = "Version $($av.version) is downloaded and verified"; $tone = $Theme.Ok; $btn = '_Open folder'; $primary = $true
-      $sub = 'Its SHA-256 checksum matches the published one, so the file is intact and unchanged. (That doesn''t prove the software is safe.)'
-      $steps = "To install it: close Trade Secrets Control, then double-click Setup.cmd in the folder that opens. Your settings and activity history are kept, and the bot isn't affected." }
-    'failed' { $title = 'The update wasn''t installed'; $tone = $Theme.Fail; $sub = $u.Error; $btn = 'Try _again'; $primary = $true }
+    'idle' { if ($s.Error) { $title = "Couldn't check for updates"; $tone = $Theme.Warn; $sub = $s.Error }
+             elseif ($s.CheckedAt) { $title = 'Up to date'; $tip = "Last checked $when" } else { $title = 'Not checked yet' } }
+    'checking' { $title = 'Checking…'; $checking = $true }
+    'checkfailed' { $title = "Couldn't check for updates"; $tone = $Theme.Warn; $sub = $(if ($u.Error) { $u.Error } else { $s.Error }) }
+    'available' { $title = "Version $($av.version) available"; $tone = $Theme.Focus; $btn = '_Download' }
+    'downloading' { $title = switch ($u.P.Step) { 'verify' { 'Verifying the download…' } 'extract' { 'Verified. Extracting…' } default { "Downloading version $($av.version)…" } } }
+    'ready' { $title = 'Download verified'; $tone = $Theme.Ok; $btn = '_Open folder'; $primary = $true
+      $tip = "Its SHA-256 checksum matches the one published with version $($av.version) on GitHub, so the file is complete and unchanged. A checksum doesn't by itself prove the software is safe."
+      $steps = 'To install: close Trade Secrets Control, then double-click Setup.cmd in the folder that opens (already extracted for you). Your settings and activity are kept.' }
+    'failed' { $title = 'Download failed'; $tone = $Theme.Fail; $sub = $u.Error; $btn = 'Try _again' }
   }
-  $f.UpdTitle.Text = $title; $f.UpdTitle.Foreground = Get-Brush $tone; $f.UpdSub.Text = $sub; $f.UpdSub.Visibility = if ($sub) { 'Visible' } else { 'Collapsed' }
-  $f.UpdActionText.Text = $btn; $f.UpdAction.IsEnabled = -not $busy
-  $f.UpdAction.Style = $script:Sw.FindResource($(if ($primary) { 'Primary' } else { 'Secondary' }))
-  [Windows.Automation.AutomationProperties]::SetName($f.UpdAction, ($btn -replace '_', ''))
+  $f.UpdInstalled.Text = "Installed: v$TsVersion"
+  $f.UpdTitle.Text = $title; $f.UpdTitle.Foreground = Get-Brush $tone; $f.UpdTitle.ToolTip = $tip
+  [Windows.Automation.AutomationProperties]::SetHelpText($f.UpdTitle, "$tip")
+  $f.UpdSub.Text = $sub; $f.UpdSub.Visibility = if ($sub) { 'Visible' } else { 'Collapsed' }
   $f.UpdSteps.Text = $steps; $f.UpdSteps.Visibility = if ($steps) { 'Visible' } else { 'Collapsed' }
+  $f.UpdAction.Visibility = if ($btn) { 'Visible' } else { 'Collapsed' }
+  if ($btn) {
+    $f.UpdActionText.Text = $btn; $f.UpdAction.Style = $script:Sw.FindResource($(if ($primary) { 'Primary' } else { 'Secondary' }))
+    [Windows.Automation.AutomationProperties]::SetName($f.UpdAction, $(if ($phase -eq 'available') { "Download version $($av.version)" } else { $btn -replace '_', '' }))
+  }
+  # Busy: dimmed rather than disabled (the Quiet style's disabled look is a grey box); clicks are ignored meanwhile.
+  $busy = $phase -in 'checking', 'downloading'; $f.UpdCheck.Opacity = $(if ($busy) { 0.5 } else { 1 }); $f.UpdCheck.IsHitTestVisible = -not $busy; $f.UpdCheckText.Text = if ($checking) { 'Checking…' } else { 'Check for _updates' }
   $f.UpdProgressRow.Visibility = if ($phase -eq 'downloading') { 'Visible' } else { 'Collapsed' }
   if ($phase -eq 'downloading') {
     $tot = [math]::Max([double]$u.P.Total, 1); $pct = [math]::Min(100, [math]::Floor(100 * [double]$u.P.Received / $tot))
@@ -1133,8 +1161,7 @@ function Show-Details([switch]$NoDialog, $Owner = $W) {
   if ($NoDialog) { return $dw }
   $dw.Owner = $Owner; [void]$dw.ShowDialog()
 }
-$E.BtnSettings.Add_Click({ Show-Settings })
-$E.BtnUpdate.Add_Click({ Show-Settings -Updates })
+$E.BtnSettings.Add_Click({ Show-Settings -Updates:($E.UpdateDot.Visibility -eq 'Visible') })   # with an update: straight to Updates
 $E.BtnActivity.Add_Click({ Show-Activity })
 $E.BtnLast.Add_Click({ Show-Activity })
 

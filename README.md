@@ -106,10 +106,10 @@ Good to know:
 **Market closed**<br>
 <img src="screenshots/closed.png" width="320" alt="Market closed">
 
-**Settings** (updates, the installed version and **Technical details** are at the bottom)<br>
+**Settings** (hover over a setting for more; updates and **Technical details** are at the bottom)<br>
 <img src="screenshots/settings.png" width="320" alt="Settings">
 
-**A new version is available** (the link next to Settings, and Settings > Updates)<br>
+**A new version is available** (the blue dot beside Settings, and Settings > Updates)<br>
 <img src="screenshots/update-available.png" width="320" alt="Update available"> <img src="screenshots/settings-update.png" width="320" alt="Settings with an update available">
 
 **Activity**<br>
@@ -118,7 +118,8 @@ Good to know:
 Also: [holiday](screenshots/holiday.png) · [early close](screenshots/early-close.png) ·
 [starting](screenshots/starting.png) · [stopping](screenshots/stopping.png) ·
 [high memory](screenshots/memory-high.png) · [problem](screenshots/error.png) ·
-[downloading an update](screenshots/settings-downloading.png) · [update verified](screenshots/settings-verified.png). The screenshots are rendered from the
+[downloading an update](screenshots/settings-downloading.png) · [update verified](screenshots/settings-verified.png) ·
+[download failed](screenshots/settings-failed.png). The screenshots are rendered from the
 real control window code with simulated data, so no real account appears.
 </details>
 
@@ -127,13 +128,13 @@ real control window code with simulated data, so no real account appears.
 Your settings and activity log are kept in every case unless you delete them. **Close the Trade Secrets Control
 window first** (only one can be open at a time, so an old one would stay in front).
 
-- **Update (easiest):** when a new version is out, **Update available** appears next to **Settings** (and you get one
-  Windows notification). Click it, then **Download update**. The controller downloads it from the official release,
-  checks it, and puts it in its own folder. Click **Open folder**, close the Trade Secrets Control window, and
+- **Update (easiest):** when a new version is out, a blue dot appears beside **Settings** (and you get one Windows
+  notification). Click **Settings**, then **Download**. The controller downloads it from the official release,
+  verifies it and extracts it into its own folder. Click **Open folder**, close the Trade Secrets Control window, and
   double-click **`Setup.cmd`**. You can also click **Check for updates** in Settings at any time.
 - **Update (by hand):** download the new ZIP and repeat steps 3 to 6 of [Install](#install). Either way, the new
   version gets its own folder; Setup moves the scheduler and the shortcuts to it (it never makes duplicates). Once the
-  new version works (its number is shown at the bottom of **Settings**), you can delete the old folder.
+  new version works (**Settings** > Updates shows "Installed: v…"), you can delete the old folder.
 - **Repair:** double-click `Setup.cmd` again in the installed folder.
 - **Roll back:** double-click `Setup.cmd` in the previous version's folder (or download that version's ZIP from the
   [list of all releases](https://github.com/JettFlysHigh/trade-secrets-controller/releases), extract it the same way and
@@ -193,7 +194,7 @@ please [report it](SECURITY.md) instead.
 | **Processes and system** | The Windows process list (ids, parents and names), command lines of WebView2 processes only (to find the bot's page renderer and its memory use), the PC's boot time, and the file times in Trade Secrets' own crash-log folder (`%APPDATA%\Trade Secrets\logs\crash_logs`, to notice a crash); never their contents. |
 | **Scheduled task** | One task in your own Task Scheduler folder (`\TradeSecretsController\`), every 5 minutes while you're signed in. |
 | **Files** | Its settings, state, activity log and last update check (`update.json`) in `%LOCALAPPDATA%\TradeSecretsController` (or next to the scripts in portable mode), plus Start menu and desktop shortcuts and a per-user `tradesecretscontrol:` link (so clicking an update notification opens Settings). A downloaded update goes in that folder's `updates` subfolder and is extracted to `%LOCALAPPDATA%\Programs\TradeSecretsController-<version>`. |
-| **Network** | Besides the local status request above, only GitHub, for updates: with **Update notifications** on (the default), about once a day it asks GitHub's public API for this repository's latest release (`api.github.com`); when you click **Download update** it downloads that release's ZIP and `SHA256SUMS.txt` from GitHub. No account, token, cookies or information about you or your PC are sent; GitHub sees your IP address, as with any visit. Turn **Update notifications** off in Settings to stop the automatic check (**Check for updates** then asks only when you click it). No analytics, **no telemetry**. |
+| **Network** | Besides the local status request above, only GitHub, for updates: with **Update notifications** on (the default), about once a day it asks GitHub's public API for this repository's latest release (`api.github.com`); when you click **Download** it downloads that release's ZIP and `SHA256SUMS.txt` from GitHub. No account, token, cookies or information about you or your PC are sent; GitHub sees your IP address, as with any visit. Turn **Update notifications** off in Settings to stop the automatic check (**Check for updates** then asks only when you click it). No analytics, **no telemetry**. |
 | **Updates** | Never installed automatically. A download is kept only if its SHA-256 checksum matches the one published with the release; that shows the file is intact and unchanged, not that the software is safe, so you can also review the release notes and checksums on GitHub yourself. |
 | **Notifications** | Windows toast notifications on your PC only (including one per new version, if update notifications are on). |
 
@@ -282,7 +283,7 @@ directly under `C:\`). If you remove the task, double-click `Setup.cmd` again to
 
 **Settings** in the control window has the start time, the latest start time, the shutdown delay, the shutdown
 deadline, the optional automatic memory restart (off by default) and update notifications (on by default). All times
-are Eastern. Updates, the installed version and **Technical details** are at the bottom.
+are Eastern. Updates (with the installed version) and **Technical details** are at the bottom.
 
 Everything is stored in `config.json` in the data folder: `%LOCALAPPDATA%\TradeSecretsController` (paste that into
 File Explorer's address bar), or the controller's own folder in portable mode. **Technical details** (in Settings) and

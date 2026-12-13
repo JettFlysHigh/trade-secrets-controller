@@ -30,18 +30,26 @@ button presses are unchanged. One scheduling change: the shutdown deadline (belo
   (`update.json.notified`). `install.ps1` registers that per-user link (HKCU\Software\Classes, no admin) to run the
   control window with `-Open Updates`; the command takes no input from the link. A running window picks the request up
   through `open-settings.txt`. `uninstall.ps1` removes the link when it points to its copy.
-- UI: main window `BtnUpdate` (Quiet style, focus colour) beside Settings when `Get-TsUpdateStatus` reports a newer
-  version; Settings > Updates (`Initialize-UpdateSection`, `Show-UpdState`): status, Check/Download/Open folder button,
-  progress bar (memory-bar style), install steps, GitHub/latest release links. Check failures appear only there.
+- UI: main window `UpdateDot` (7 px, focus colour) inside the Settings button when `Get-TsUpdateStatus` reports a
+  newer version; tooltip and accessible name carry the version, and Settings then opens at Updates. Settings > Updates
+  (`Initialize-UpdateSection`, `Show-UpdState`): toggle; a bordered box (S1 background) with "Installed: vX", one
+  status line (up to date / version available / downloading / verifying / Download verified / failed, checksum note in
+  the tooltip and help text) and one button only when there is something to do (Download, Open folder, Try again);
+  progress bar (memory-bar style) and install steps inside the box; Check for updates, GitHub and Latest release
+  below. Check failures appear only there.
 - Tests: version comparison; release validation (draft, prerelease, tag, foreign repo, missing/oversized assets); once
   per day and per version; notifications off; offline, rate limit, invalid answer; verified download and extraction;
   checksum mismatch, missing checksum, truncated and failed downloads, path traversal, existing folder; https/GitHub-only
   URLs in the real downloader. Screenshots: `update-available`, `settings-update`, `settings-downloading`,
-  `settings-verified` (and `settings-failed` for the clipping check).
+  `settings-verified`, `settings-failed`.
 
-### Settings wording
+### Settings layout and wording
+- Same controls, styles and widths; sections separated by 1 px `Line` dividers; row help text moved to tooltips and
+  `AutomationProperties.HelpText` (start time's local-time hint still shows when ET differs). Kept visible: "Trading
+  days only", the memory limit ("Above 4 GB, when idle") and the shutdown safety note. The version moved into the
+  Updates box (and the Technical details tooltip).
 - "No starts after" -> "Latest start time", "Wait after the close" -> "Shutdown delay", "Restart when memory is high" ->
-  "Automatic memory restart"; validation messages use the same names. Layout and controls unchanged.
+  "Automatic memory restart"; validation messages use the same names.
 
 ### Shutdown deadline
 - Default `closeGiveUpAtET` 19:00 -> 17:00. No technical or trading reason for 19:00 was found: reaching the deadline

@@ -10,25 +10,27 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 ## [Unreleased]
 
 ### Added
-- **Updates from inside the controller.** Settings has a new **Updates** section: your version, any newer version,
-  **Check for updates**, and links to the GitHub page and the latest release (release notes, downloads and checksums,
-  if you'd rather check or download it yourself).
-  - **Download update** downloads the new version from the official GitHub release, shows its progress and checks its
-    SHA-256 checksum against the one published with the release. Only a matching download is kept: it's extracted into
-    its own folder, ready for you to run `Setup.cmd`. **Open folder** takes you there. A download that doesn't match is
-    deleted. The checksum proves the file is intact and unchanged; it doesn't by itself prove the software is safe.
+- **Updates from inside the controller.** Settings has a new **Updates** section: your installed version, whether a
+  newer one is available, **Check for updates**, and links to GitHub and the latest release (release notes, downloads
+  and checksums, if you'd rather check or download it yourself).
+  - **Download** gets the new version from the official GitHub release, shows its progress and checks it against the
+    SHA-256 checksum published with the release. Only a matching download is kept ("Download verified"): it's
+    extracted into its own folder, ready for you to run `Setup.cmd`, and **Open folder** takes you there. A download
+    that doesn't match is deleted. The checksum proves the file is complete and unchanged; it doesn't by itself prove
+    the software is safe.
   - Nothing is installed automatically, running scripts are never replaced and the bot is never interrupted. Your
     settings and activity history are kept when you run Setup.
   - **Update notifications** (on by default, can be turned off in Settings): once a day the controller asks GitHub
     whether a newer stable version exists, when the control window opens or from the existing scheduled task. A new
-    version shows a small **Update available** link next to Settings, and one Windows notification per version;
-    clicking either opens Settings > Updates. No account, token or personal information is sent. Failed checks stay
+    version shows a small blue dot beside **Settings** (hover for the version) and one Windows notification per
+    version; clicking either opens Settings at Updates. The dot goes away once the new version is installed. No account, token or personal information is sent. Failed checks stay
     quiet and are retried later.
 
 ### Changed
-- **Clearer Settings names.** "No starts after" is now **Latest start time**, "Wait after the close" is **Shutdown
-  delay** and "Restart when memory is high" is **Automatic memory restart**, with shorter descriptions. The layout is
-  unchanged.
+- **A tidier Settings window.** Sections are separated by thin dividers, and longer explanations moved into tooltips
+  (hover over a setting). The key safety note stays visible: the bot only shuts down when idle, and if it's still busy
+  at the deadline it keeps running and you're notified. Clearer names: **Latest start time** (was "No starts after"),
+  **Shutdown delay** (was "Wait after the close") and **Automatic memory restart** (was "Restart when memory is high").
 - **A tidier main window.** Same look, better placement:
   - The time of the next start or shutdown now sits beside the countdown.
   - The market's status heads the timeline: open or closed, and when it next closes or opens (for example "Closes at
@@ -48,7 +50,7 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
   the Trade Secrets page inside the bot (not the whole app), when the value counts as high, where the restart limit is,
   and whether automatic memory restarts are on.
 - **Technical details moved to Settings.** The "…" button on the main window is now **Technical details**, at the
-  bottom of Settings next to the version. It opens the same troubleshooting information, including **Copy**.
+  bottom of Settings. It opens the same troubleshooting information, including **Copy**.
 
 Developers: the technical details of this release are in [docs/TECHNICAL-CHANGES.md](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/docs/TECHNICAL-CHANGES.md#110---unreleased).
 
