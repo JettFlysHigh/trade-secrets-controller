@@ -71,7 +71,7 @@ decision and exits.
 |---|---|
 | 09:10 | Open Trade Secrets if needed, press Start, and confirm `started = true` within 30 seconds. |
 | 09:15, 09:20 | Try again if it didn't start. After 3 attempts (failed launches, crash recoveries and memory restarts all count), stop trying and notify. Separately, the app is opened at most 3 times a day, crash recovery included. |
-| During the session | Nothing, unless the app crashed or the PC restarted (reopen it) or I stopped it myself (pause until tomorrow). |
+| During the session | Nothing, unless the app crashed or the PC restarted (reopen it), the app is open with the bot not started (press Start), or I stopped or closed it myself (pause until tomorrow). |
 | 15:30 | No automatic starts after this. |
 | 16:10 (13:10 on early closes) | Stop the bot and close the app once it's idle. While it's busy, check again every 5 minutes. |
 | 17:00 (14:00 on early closes) | If it was never idle, leave it running and notify once. |
@@ -88,10 +88,11 @@ decision and exits.
   seen from outside. The last check is made right before the press, after the window has been
   restored and the Stop button found, so the gap is one local status request plus the press (not
   measured on the real app). Only the app can close it.
-- **Manual override:** stopping the bot, or closing an app the controller opened (with no newer crash
-  log and no PC restart), pauses automation until the next trading day. An app I opened myself is never
-  started or stopped during the session. A shutdown with Windows Fast Startup on doesn't leave a
-  restart record, so the controller treats it as a manual close too.
+- **Manual override:** during the session, stopping the bot after it was seen running, or closing the
+  app (with no newer crash log and no PC restart), pauses automation until the next trading day.
+  Starting the bot again (in the app or from the control window) resumes it. Simply having the app
+  open doesn't count: if the bot isn't running at a check, Start is pressed. A shutdown with Windows
+  Fast Startup on doesn't leave a restart record, so the controller treats it as a manual close too.
 - **Two Trade Secrets windows open:** the controller leaves both alone and warns.
 - **Memory-triggered restarts during trading hours** exist but are off by default. The daily shutdown
   frees the memory each evening without interrupting trading. That limits the buildup to one session;

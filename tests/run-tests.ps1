@@ -297,7 +297,7 @@ Test 'tick: 09:10 launches, presses Start and verifies' {
   New-Env; Set-Bot -Off
   $r = Tick '2026-12-07T09:10:04'; ShouldLike $r '*started (verified)*' 'result'
   $s = St; ShouldEq $s.launches 1 'launches'; ShouldEq $s.startAttempts 1 'attempts'; ShouldEq $s.ownedPid 100 'owned'
-  Should $s.startedByScheduler 'startedByScheduler'; ShouldEq $s.last.text 'Started automatically.' 'activity'
+  Should $s.startedByScheduler 'startedByScheduler'; ShouldEq $s.last.text 'Bot started — scheduled start.' 'activity'
   ShouldEq (Count 'launch') 1 'launch calls'
 }
 Test 'tick: 09:05 waits; a slightly early 09:09:40 tick launches' {
@@ -354,7 +354,9 @@ Test 'override: bot closed by hand (no crash) pauses today only' {
 Test 'crash: a crash log newer than the launch is recovered' {
   New-Env -State (Owned); Set-Bot -Off; $M.Crash = @([datetime]'2026-12-07T10:58:00')
   ShouldLike (Tick '2026-12-07T11:00:03') 'launch/start after a crash*' 'result'
-  ShouldEq (St).last.text 'Restarted automatically after a crash.' 'activity'
+  ShouldEq (St).last.text 'Bot restarted — after a crash.' 'activity'
+  Should (@((St).history | Where-Object { $_.text -like 'Unexpected bot closure*' }).Count -eq 1) 'closure explained'
+  ShouldEq (Count 'toast*closed unexpectedly*') 1 'notified'
 }
 Test 'crash: a stale crash log (before the launch) is ignored' {
   New-Env -State (Owned); Set-Bot -Off; $M.Crash = @([datetime]'2026-12-04T13:00:00', [datetime]'2026-12-07T08:00:00')
@@ -369,11 +371,100 @@ Test 'override: bot stopped inside the app pauses today' {
   ShouldEq (Tick '2026-12-07T11:00:03') 'override: bot stopped manually' 'result'; ShouldEq (Count 'press*') 0 'presses'
   ShouldEq (Get-TsConfig).overrideDate '2026-12-07' 'overrideDate'
 }
-Test 'manual instance: an app opened by hand is left alone' {
+Test 'open but not started: Start is pressed in a Trade Secrets window you opened (no launch)' {
   New-Env; Set-Bot -Started $false
-  ShouldLike (Tick '2026-12-07T10:00:03') 'idle: bot open but not started*' 'result'
+  ShouldLike (Tick '2026-12-07T09:10:03') '*started (verified)*' 'result'
+  ShouldEq (Count 'press Start') 1 'Start pressed'; ShouldEq (Count 'launch') 0 'no launch'
+  $s = St; ShouldEq $s.last.text 'Bot started — scheduled start.' 'activity'; ShouldEq $s.ownedPid 100 'owned'; ShouldEq $s.startAttempts 1 'attempt counted'
+  ShouldLike (Tick '2026-12-07T09:15:03') 'ok: running*' 'next tick'; ShouldEq (Count 'press*') 1 'nothing more'
+}
+Test 'open but not started: also mid-session, and bounded by the attempt limit' {
+  New-Env; Set-Bot -Started $false; $M.StartWorks = $false
+  ShouldLike (Tick '2026-12-07T11:00:03') '*never reported started*' '1st'; ShouldLike (Tick '2026-12-07T11:05:03') '*never reported started*' '2nd'
+  ShouldLike (Tick '2026-12-07T11:10:03') '*start attempts 3*' '3rd'; ShouldLike (Tick '2026-12-07T11:15:03') 'FAIL: Start attempt limit*' 'limit'
+  ShouldEq (Count 'press Start') 3 'presses'; ShouldEq (Get-TsConfig).overrideDate '' 'never an override'
+}
+Test 'open but not started after the latest start time: left alone, noted once' {
+  New-Env; Set-Bot -Started $false
+  ShouldLike (Tick '2026-12-07T15:35:03') 'idle: bot open but not started; past*' '15:35'; [void](Tick '2026-12-07T15:40:03')
+  ShouldEq (Count 'press*') 0 'presses'; ShouldEq @((St).history).Count 1 'one entry'
+}
+Test 'already running before the start: no action, one Activity entry, shut down after the close' {
+  New-Env; Set-Bot
+  ShouldLike (Tick '2026-12-07T09:10:03') 'ok: running*' '09:10'; ShouldLike (Tick '2026-12-07T09:15:03') 'ok: running*' '09:15'
   ShouldEq (Count 'press*') 0 'presses'; ShouldEq (Count 'launch') 0 'launch'
-  Set-Bot; ShouldLike (Tick '2026-12-07T10:05:03') 'ok: running*' 'started by hand'
+  ShouldEq @((St).history | Where-Object { $_.text -eq 'Bot already running — no action needed.' }).Count 1 'logged once'
+  ShouldEq (Tick '2026-12-07T16:10:03') 'after-close: stopped and closed (verified)' 'scheduled shutdown'
+  ShouldEq (St).last.text 'Bot stopped — scheduled shutdown.' 'shutdown activity'
+}
+Test 'override: stopping a bot you started yourself pauses today' {
+  New-Env; Set-Bot
+  ShouldLike (Tick '2026-12-07T10:00:03') 'ok: running*' 'seen running'
+  Set-Bot -Started $false; ShouldEq (Tick '2026-12-07T10:05:03') 'override: bot stopped manually' 'stopped by you'
+  ShouldEq (Count 'press*') 0 'not restarted'; ShouldEq (St).last.text 'Bot manually stopped — automation paused for today.' 'activity'
+  ShouldEq (Tick '2026-12-07T10:10:03') 'idle: manual override for today' 'stays off'
+}
+Test 'override: opening or closing Trade Secrets before the session does not prevent the start' {
+  New-Env; Set-Bot -Started $false; ShouldLike (Tick '2026-12-07T08:30:03') 'idle: outside*' 'opened early'
+  Set-Bot -Off; ShouldLike (Tick '2026-12-07T08:50:03') 'idle: outside*' 'closed early'
+  ShouldLike (Tick '2026-12-07T09:10:03') '*started (verified)*' '09:10 start'; ShouldEq (Get-TsConfig).overrideDate '' 'no override'
+}
+Test 'override: starting the bot yourself on a paused day resumes automation and the scheduled shutdown' {
+  New-Env @{ overrideDate = '2026-12-07' }; Set-Bot -Started $false
+  ShouldEq (Tick '2026-12-07T11:00:03') 'idle: manual override for today' 'open, not started: still paused'; ShouldEq (Count 'press*') 0 'no press'
+  Set-Bot; ShouldLike (Tick '2026-12-07T11:05:03') 'ok: running*' 'started by you'
+  ShouldEq (Get-TsConfig).overrideDate '' 'override cleared'; ShouldEq (St).last.text 'Bot manually started — automation resumed.' 'activity'
+  ShouldEq (Tick '2026-12-07T16:10:03') 'after-close: stopped and closed (verified)' 'shutdown applies again'
+}
+Test 'override: two windows or an unreadable status on a paused day never resume it' {
+  New-Env @{ overrideDate = '2026-12-07' }; Set-Bot; $M.Procs = @($M.Procs) + [pscustomobject]@{ Id = 101; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2 }
+  ShouldEq (Tick '2026-12-07T11:00:03') 'idle: manual override for today' 'two windows'
+  Set-Bot; $M.Status = $null; ShouldEq (Tick '2026-12-07T11:05:03') 'idle: manual override for today' 'no status'
+  ShouldEq (Get-TsConfig).overrideDate '2026-12-07' 'still paused'
+}
+Test 'override: Start bot and a stop or close before the session do not cancel the scheduled start' {
+  New-Env; Set-Bot -Off; $M.Now = [datetime]'2026-12-07T08:00:00'
+  $M.OnLaunch = { Set-Bot -Started $false }; ShouldEq (Invoke-TsManual 'Start').Code 'ok' 'manual start at 8:00'
+  Set-Bot -Started $false; ShouldLike (Tick '2026-12-07T09:10:03') '*started (verified)*' 'stopped at 8:30, app left open: started at 9:10'
+  New-Env; Set-Bot -Off; $M.Now = [datetime]'2026-12-07T08:00:00'; Remove-Item $TsStateFile -ErrorAction SilentlyContinue
+  $M.OnLaunch = { Set-Bot -Started $false }; ShouldEq (Invoke-TsManual 'Start').Code 'ok' 'manual start at 8:00 (2)'
+  Set-Bot -Off; ShouldLike (Tick '2026-12-07T09:10:03') '*started (verified)*' 'closed at 8:30: launched at 9:10'
+  ShouldEq (Get-TsConfig).overrideDate '' 'no override'
+}
+Test 'override: a close after you reopened the app is yours, even after an earlier PC restart' {
+  New-Env -State (Owned); Set-Bot
+  ShouldLike (Tick '2026-12-07T10:00:03') 'ok: running*' 'seen'
+  $M.Boot = [datetime]'2026-12-07T11:00:00'; Set-Bot -Id 300
+  ShouldLike (Tick '2026-12-07T11:30:03') 'ok: running*' 'reopened by you after the restart'
+  Set-Bot -Off; ShouldEq (Tick '2026-12-07T14:00:03') 'override: bot closed manually' 'your close'; ShouldEq (Count 'launch') 0 'not relaunched'
+}
+Test 'crash after the latest start time: noted and notified, not restarted' {
+  New-Env -State (Owned); Set-Bot; [void](Tick '2026-12-07T15:00:03')
+  Set-Bot -Off; $M.Crash = @([datetime]'2026-12-07T15:40:00')
+  ShouldEq (Tick '2026-12-07T15:45:03') 'idle: past the latest automatic start time' 'result'; [void](Tick '2026-12-07T15:50:03')
+  ShouldEq (Count 'launch') 0 'no launch'; ShouldEq (Count 'toast*closed unexpectedly*') 1 'one notification'
+  ShouldEq @((St).history | Where-Object { $_.text -like "Unexpected bot closure*wasn't restarted*" }).Count 1 'one entry'
+}
+Test 'duplicates: two windows open and not started are never started' {
+  New-Env; Set-Bot -Started $false; $M.Procs = @($M.Procs) + [pscustomobject]@{ Id = 101; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2 }
+  ShouldLike (Tick '2026-12-07T09:10:03') 'WARN: more than one*' 'result'; ShouldEq (Count 'press*') 0 'presses'; ShouldEq (Count 'launch') 0 'launch'
+}
+Test 'log: the same result is written once, not every 5 minutes' {
+  New-Env -State (Owned); Set-Bot
+  foreach ($t in '11:00', '11:05', '11:10') { [void](Tick "2026-12-07T$($t):03") }
+  $log = Join-Path $TsRoot 'controller.log'
+  ShouldEq @(Get-Content $log | Where-Object { $_ -like '*ok: running*' }).Count 1 'logged once'
+}
+Test 'control window: reading its data (opening, refreshing, closing it) changes no settings or state' {
+  New-Env -State (Owned); Set-Bot -Started $false; $M.Now = [datetime]'2026-12-07T11:00:03'
+  $before = @([IO.File]::ReadAllBytes($TsConfigFile), [IO.File]::ReadAllBytes($TsStateFile)) | ForEach-Object { [Convert]::ToBase64String($_) }
+  [void](Get-TsUiData -Fresh); [void](Get-TsUiData)
+  $after = @([IO.File]::ReadAllBytes($TsConfigFile), [IO.File]::ReadAllBytes($TsStateFile)) | ForEach-Object { [Convert]::ToBase64String($_) }
+  ShouldEq ($after -join '') ($before -join '') 'files unchanged'; ShouldEq (Count 'press*') 0 'no presses'; ShouldEq (Count 'launch') 0 'no launch'
+}
+Test 'dry run: an open bot that is not started would get Start pressed' {
+  New-Env; Set-Bot -Started $false; $M.Now = [datetime]'2026-12-07T09:10:03'
+  ShouldEq (Invoke-TsTick -DryRun) 'dryrun: would press Start' 'result'; ShouldEq (Count 'press*') 0 'no press'
 }
 Test 'duplicates: two windows are never touched' {
   New-Env -State (Owned); Set-Bot; $M.Procs = @($M.Procs) + [pscustomobject]@{ Id = 101; Path = $FakeExe; HasWindow = $true; Handle = [IntPtr]2 }
@@ -453,7 +544,7 @@ Test 'close: 16:10 stops and closes an idle bot, once' {
   ShouldEq (Tick '2026-12-07T16:05:03') 'ok: running, Waiting for Monitor Alerts' '16:05'
   ShouldEq (Tick '2026-12-07T16:10:03') 'after-close: stopped and closed (verified)' '16:10'
   ShouldEq (Tick '2026-12-07T16:15:03') 'idle: closed for today' '16:15'
-  ShouldEq (Count 'press Stop') 1 'Stop'; ShouldEq (Count 'press Close window') 1 'close'; ShouldEq (St).last.text 'Shut down after the close.' 'activity'
+  ShouldEq (Count 'press Stop') 1 'Stop'; ShouldEq (Count 'press Close window') 1 'close'; ShouldEq (St).last.text 'Bot stopped — scheduled shutdown.' 'activity'
 }
 Test 'close: waits while busy and gives up at the 17:00 default deadline with one notification' {
   New-Env -State (Owned); Set-Bot -Action 'Placing order'
@@ -503,8 +594,10 @@ Test 'manual: Stop with unknown status fails safe' {
 Test 'manual: Stop pauses today; Start clears the pause' {
   New-Env; Set-Bot
   ShouldEq (Invoke-TsManual 'Stop').Code 'ok' 'stop'; ShouldEq (Get-TsConfig).overrideDate '2026-12-07' 'override set'
-  ShouldEq (St).last.text 'Bot stopped. Automation paused for today.' 'activity'
+  ShouldEq (St).last.text 'Bot manually stopped — automation paused for today.' 'activity'
   ShouldEq (Invoke-TsManual 'Start').Code 'ok' 'start'; ShouldEq (Get-TsConfig).overrideDate '' 'override cleared'
+  ShouldEq (St).last.text 'Bot manually started — automation resumed.' 'resumed activity'
+  ShouldEq (Invoke-TsManual 'Start').Code 'ok' 'start again'; ShouldEq (St).last.text 'Bot already running — no action needed.' 'already'
 }
 
 # ================= dry run and test mode =================
@@ -638,6 +731,10 @@ Test 'view: each bot state has distinct, verified wording' {
   $v = View -Procs (P) -Status (S); ShouldEq "$($v.StatusTitle)|$($v.StatusSub)|$($v.StatusTone)" 'Running|Waiting for alerts|ok' 'idle'
   $v = View -Procs (P) -Status (S -Action 'Placing order'); ShouldEq $v.StatusSub 'Working · Placing order' 'working'
   $v = View -Procs (P) -Status (S -Started $false); ShouldEq $v.StatusTitle 'Not running' 'open not started'; Should $v.CanStart 'can start'
+  ShouldEq $v.StatusSub 'Trade Secrets is open; the bot will be started at the next check' 'will be started'
+  ShouldEq "$($v.NextLabel) $($v.NextAtET.ToString('HH:mm'))" 'Next automatic start 10:45' 'countdown to the next check'
+  $v = View -Cfg @{ overrideDate = '2026-12-07' } -Procs (P) -Status (S -Started $false); ShouldEq $v.StatusSub "Trade Secrets is open, but the bot isn't started" 'paused: not promised'
+  $v = View -Procs (P) -Status (S -Started $false) -Now '2026-12-07T15:40:00'; ShouldEq $v.StatusSub "Trade Secrets is open, but the bot isn't started" 'too late: not promised'
   $v = View -Procs (P 2) -Status (S); ShouldEq $v.StatusTitle 'Two windows open' 'two windows'; Should (-not $v.CanStop) 'no stop'
   $st = [pscustomobject](New-TsState); $st.lastRun = '2026-12-07T10:40:00'; $st.busy = [pscustomobject]@{ kind = 'start'; pid = $PID }
   $v = View -State $st -Procs (P) -Status (S); ShouldEq $v.StatusTitle 'Starting…' 'busy'; Should (-not $v.CanStart -and -not $v.CanStop) 'busy buttons'
@@ -651,7 +748,8 @@ Test 'view: never shows Running without a verified status' {
 }
 Test 'view: scheduling, banner and pause wording' {
   $v = View -Cfg @{ overrideDate = '2026-12-07' }
-  ShouldEq "$($v.Scheduling)|$($v.Banner)|$($v.PauseText)" 'Paused for today|Automation paused for today. Resume to re-enable.|Resume' 'override'
+  ShouldEq "$($v.Scheduling)|$($v.Banner)|$($v.PauseText)" 'Paused for today|Paused for today: the bot was stopped or Trade Secrets was closed by hand. Automation resumes Tue 9:10 AM ET. Start bot or Resume schedule resumes it sooner.|Resume' 'override'
+  $v = View -Cfg @{ overrideDate = '2026-12-11' } -Now '2026-12-11T11:00:00'; ShouldLike $v.Banner '*resumes Mon 9:10 AM ET*' 'Friday pause resumes Monday'
   ShouldEq (View -Cfg @{ enabled = $false }).PauseText 'Turn on' 'off'
   ShouldLike (View -Task ([pscustomobject]@{ Installed = $false })).Banner "*isn't installed*" 'task missing'
   $st = [pscustomobject](New-TsState); $st.lastRun = '2026-12-07T10:00:00'
@@ -994,6 +1092,25 @@ Test 'package: the ZIP holds exactly the runtime files and docs, and installs fr
 
 # ================= UI render smoke test =================
 if (-not $SkipUi) {
+  Test 'ui: scroll bars are thin, hidden until the list is hovered or has keyboard focus, and scrolling still works' {
+    $probe = @'
+Add-Type -AssemblyName PresentationFramework
+$ui = Get-Content -Raw '__SRC__'
+$ast = [Management.Automation.Language.Parser]::ParseInput($ui, [ref]$null, [ref]$null)
+$asg = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and "$($n.Left)" -in '$script:Theme', '$script:Dur', '$styles' }, $false)
+foreach ($a in $asg) { . ([scriptblock]::Create($a.Extent.Text)) }
+$x = '<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="200" Height="120"><Window.Resources>' + $styles + '</Window.Resources><ScrollViewer x:Name="SV" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" VerticalScrollBarVisibility="Auto"><StackPanel><Button x:Name="B" Height="40"/><Border Height="600"/></StackPanel></ScrollViewer></Window>'
+$w = [Windows.Markup.XamlReader]::Parse($x); $w.ShowActivated = $false; $w.Left = -3000; $w.Show(); $w.UpdateLayout()
+$sv = $w.FindName('SV'); $sv.ApplyTemplate() | Out-Null
+$find = { param($v) for ($i = 0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($v); $i++) { $c = [Windows.Media.VisualTreeHelper]::GetChild($v, $i); if ($c -is [Windows.Controls.Primitives.ScrollBar] -and $c.Orientation -eq 'Vertical') { return $c }; $r = & $find $c; if ($r) { return $r } } }
+$sb = & $find $sv; $o1 = $sb.Opacity
+$w.FindName('B').Focus() | Out-Null; $w.Dispatcher.Invoke([Action]{}, 'Background'); $o2 = $sb.Opacity
+$sv.ScrollToVerticalOffset(100); $w.UpdateLayout(); $off = $sv.VerticalOffset
+"$($sb.ActualWidth)|$o1|$o2|$off"; $w.Close()
+'@
+    $r = Run-Child ($probe -replace '__SRC__', (Join-Path $Src 'TradeSecretsControl.ps1'))
+    ShouldEq $r.Out '6|0|1|100' 'width | hidden | shown with keyboard focus | still scrolls'
+  }
   Test 'ui: every window renders at 100/125/150 % without clipped text' {
     $out = Join-Path $TestRoot 'shots'
     $rows = & (Join-Path $Root 'tools\render-screenshots.ps1') -OutDir $out -PassThru

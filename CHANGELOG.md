@@ -9,6 +9,32 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-12
+
+### Changed
+- **Having Trade Secrets open no longer blocks the scheduled start.** If Trade Secrets is open but the bot isn't
+  running at the start time (or later, until the latest start time), the controller presses Start. Before, it left a
+  window you had opened yourself alone, so the bot could stay off all day.
+- **Starting the bot again yourself resumes automation.** After you stop the bot or close Trade Secrets during market
+  hours, automation pauses for the rest of the day as before. Starting the bot again, in Trade Secrets or with
+  **Start bot**, now resumes it, including the shutdown after the close.
+- A bot you started yourself is also recognised: stopping it during market hours pauses automation for the day, the
+  same as stopping one the controller started.
+- Clearer Activity messages that say why something happened, such as "Bot started — scheduled start", "Bot already
+  running — no action needed", "Bot manually stopped — automation paused for today" and "Bot manually started —
+  automation resumed". Repeated checks no longer add repeated entries, and the technical log records a result once
+  instead of every 5 minutes.
+- When automation is paused for the day, the main window says when it resumes. When Trade Secrets is open but the bot
+  isn't started, it says the bot will be started at the next check.
+- A crash of Trade Secrets during market hours is now noted in Activity and sends a notification before the bot is
+  started again.
+- Scroll bars (in Activity and in the dropdown lists) are now thin and dark to match the window, instead of the wide
+  white Windows ones, and appear only while the pointer is over the list or the keyboard is in it.
+- The README explains the two programs (Trade Secrets and Trade Secrets Control) and what happens when you use Trade
+  Secrets yourself.
+
+Developers: the technical details of this release are in [docs/TECHNICAL-CHANGES.md](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/docs/TECHNICAL-CHANGES.md#112---2026-12-12).
+
 ## [1.1.1] - 2026-12-12
 
 ### Changed
@@ -170,7 +196,8 @@ is replaced by `src/VERSION`.
 | 2026-12-10 | `d282988` | Control window: refinement pass |
 | 2026-12-10 | `3b21227` | Own taskbar button and icon instead of PowerShell's |
 
-[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.1.2
 [1.1.1]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.1.1
 [1.1.0]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.1.0
 [1.0.2]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.2

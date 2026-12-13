@@ -14,6 +14,10 @@ after the close. A small control window shows what it's doing and lets you start
 > Secrets** app; the controller only opens and closes it, presses its Start and Stop buttons, and reads its local
 > status.
 
+**Two programs:** **Trade Secrets** is the official trading bot app. **Trade Secrets Control** is this add-on: a
+background scheduler plus a small window for viewing and managing it. You can open either one whenever you like; neither
+turns the schedule off.
+
 **[Download the latest version](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest)** (under **Assets**, choose `TradeSecretsController-<version>.zip`), then
 follow [Install](#install).
 
@@ -25,13 +29,15 @@ follow [Install](#install).
 ## What it does
 
 - Starts the bot at 09:10 Eastern Time on trading days and confirms it started, with up to two retries 5 minutes
-  apart.
+  apart. If Trade Secrets is closed it opens it; if it's already open it presses Start; if the bot is already running
+  it leaves it alone.
 - Shuts it down after the close (16:10 ET, or 13:10 on early-close days) once it isn't handling an alert or trade. If
   it's still busy at the shutdown deadline (17:00 ET by default, 14:00 on early-close days), it's never forced: it's
   left running and you get a notification.
 - Knows the NYSE calendar: weekends, holidays and early closes, from any time zone.
-- Steps aside when you take over: if you stop the bot yourself, it stays off until the next trading day, and a Trade
-  Secrets window you opened yourself is never started or stopped during the session.
+- Respects your choice: if you stop the bot or close Trade Secrets during market hours, it stays off for the rest of
+  that day. Starting it again yourself resumes automation. See
+  [Using Trade Secrets yourself](#using-trade-secrets-yourself).
 - Recovers from a crash or a PC restart during the session, once you're signed in again.
 - Cautious by design: if it can't confirm the bot's status, it doesn't stop anything.
 
@@ -47,7 +53,7 @@ Windows.
    Downloads or Documents, and keep its name (`trade-secrets-windows-x64.exe`, or `Trade Secrets.exe`), so Setup can
    find it.
 2. **Download the controller.** Open the [latest release](https://github.com/JettFlysHigh/trade-secrets-controller/releases/latest), scroll to **Assets** and click
-   **`TradeSecretsController-<version>.zip`** (for example `TradeSecretsController-1.1.1.zip`). Don't use the
+   **`TradeSecretsController-<version>.zip`** (for example `TradeSecretsController-1.1.2.zip`). Don't use the
    "Source code" files: they're for developers.
 3. **Unblock the download (recommended).** In your Downloads folder, right-click the ZIP > **Properties**. If there's
    an **Unblock** checkbox at the bottom, tick it and click **OK**. This removes Windows' "downloaded from the
@@ -66,11 +72,27 @@ Windows.
 Don't move, rename or delete this folder: the scheduled task runs the controller from it. Optional: Start > All apps > right-click
 **Trade Secrets Control** > **Pin to Start**.
 
-**If Trade Secrets is stored somewhere else, or you have more than one copy:** Setup looks on your Desktop and in
-Downloads, Documents, Program Files and `%LOCALAPPDATA%\Programs`. Open the copy you use and double-click `Setup.cmd`
-again. Then, during market hours, click **Start bot** in the control window; outside market hours, close Trade
-Secrets instead (the controller doesn't start a copy you opened yourself). If you renamed the file to something else,
-see [Advanced](#advanced) (`-ExePath`).
+**Trade Secrets in another folder, or more than one copy?** Setup finds it on your Desktop and in Downloads,
+Documents, Program Files and `%LOCALAPPDATA%\Programs`. If Setup says the bot's path is NOT SET, or that it found
+several copies, open the copy you use and double-click `Setup.cmd` again: Setup remembers the copy that's open. You can
+leave Trade Secrets open afterwards. A renamed file: see [Advanced](#advanced) (`-ExePath`).
+
+### Using Trade Secrets yourself
+
+You can open and use Trade Secrets whenever you like. Opening, minimizing or closing the **Trade Secrets Control**
+window never changes anything: the schedule runs in the background either way.
+
+- **Trade Secrets already open at the start time, bot not running:** the controller presses Start.
+- **Bot already running at the start time** (you started it): nothing to do; it's left running and shut down after the
+  close as usual.
+- **You stop the bot, or close Trade Secrets, during market hours:** the controller takes that as "not today" and
+  doesn't start it again that day (Activity says so). It's back to normal on the next trading day.
+- **Changed your mind?** Click **Start bot** in the control window, or start the bot in Trade Secrets. Either way
+  automation resumes, including the shutdown after the close. **Resume schedule** lifts the pause without starting the
+  bot; it's then started at the next check (within 5 minutes).
+- **Before market hours** (before 09:10 ET), opening and closing Trade Secrets doesn't count as stopping it.
+- **A crash or a PC restart** doesn't count either: the controller opens and starts the bot again (Activity notes it,
+  and a crash also sends a notification).
 
 ## Everyday use
 
@@ -81,7 +103,7 @@ Everything is done in the **Trade Secrets Control** window (Start menu or deskto
 | Turn automatic scheduling on | **Turn on schedule** |
 | Turn it off for 24 hours | **Pause schedule** (then **Resume schedule**, or it resumes by itself) |
 | Turn it off until you turn it back on | **Settings** > switch off **Start and stop automatically** > **Save**. The scheduled task keeps running but does nothing. |
-| Start or stop the bot now | **Start bot** / **Stop bot**. **Stop bot** also closes the Trade Secrets window. If the bot is busy, you're asked before anything is interrupted. A manual stop pauses automation until the next trading day. |
+| Start or stop the bot now | **Start bot** / **Stop bot**. **Stop bot** also closes the Trade Secrets window. If the bot is busy, you're asked before anything is interrupted. Stopping the bot by hand during market hours pauses automation for the rest of the day; **Start bot** resumes it. |
 | Change the start or shutdown times | **Settings** (all times are Eastern Time) |
 | See what happened | **Activity** (recent actions) |
 | Check the bot's memory | Hover over **Memory usage** for what it measures, the limits and whether automatic memory restarts are on |
@@ -89,8 +111,8 @@ Everything is done in the **Trade Secrets Control** window (Start menu or deskto
 
 Good to know:
 
-- The control window doesn't need to be open. A Windows scheduled task checks every 5 minutes in the background,
-  without opening a window.
+- The control window doesn't need to be open, and opening or closing it has no effect. A Windows scheduled task checks
+  every 5 minutes in the background, without opening a window.
 - Your PC must be on, awake (not asleep) and **signed in to Windows** for the bot to start or stop (it's a desktop
   app). After sleep or a restart, nothing happens until the PC is awake and you're signed in; the next check then catches
   up.
@@ -228,6 +250,11 @@ Report security problems privately through
   couldn't find the Start button because of how the app runs as two processes; 1.0.2 fixed that, confirmed by
   pressing Start and Stop on the real app with the market closed. Recovery from a real crash or a PC restart hasn't happened during a
   scheduled day yet; it's covered by the automated tests only.
+- **What counts as stopping it yourself.** The controller checks every 5 minutes, so it knows you stopped the bot only
+  if it saw it running first. If you start and stop it within the same 5 minutes, the next check starts it again (use
+  **Stop bot**, or stop it once more, to keep it off). Closing Trade Secrets counts as your choice unless the app
+  wrote a crash log or the PC restarted; a crash without a crash log therefore keeps the bot off for the day, and
+  Activity and a notification tell you.
 - **Unsigned scripts.** The release contains plain PowerShell and batch scripts (readable, not code-signed), so Windows
   may show a warning when you open them; see [Windows security warnings](#windows-security-warnings).
 
@@ -236,7 +263,7 @@ Report security problems privately through
 | Problem | What to do |
 |---|---|
 | "This folder is incomplete (missing: ...)" | The ZIP wasn't fully extracted. Extract the whole ZIP again (install step 5) and run `Setup.cmd` from the new folder. |
-| Setup says the bot's path is NOT SET, or Activity says "Trade Secrets.exe was not found" | Open the Trade Secrets copy you use and double-click `Setup.cmd` again. Then, during market hours, click **Start bot** in the control window; outside market hours, close Trade Secrets instead. A renamed file: see [Advanced](#advanced) (`-ExePath`). |
+| Setup says the bot's path is NOT SET, or Activity says "Trade Secrets.exe was not found" | Open the Trade Secrets copy you use and double-click `Setup.cmd` again: Setup remembers the copy that's open. A renamed file: see [Advanced](#advanced) (`-ExePath`). |
 | "Another Trade Secrets scheduler task exists" | Another copy of the controller is installed. Double-click `Uninstall.cmd` in that copy's folder, then run `Setup.cmd` again. If that folder no longer exists, see [Advanced](#advanced) (`-ReplaceExisting`). |
 | "The scheduler isn't installed" | Double-click `Setup.cmd` in the controller's folder. |
 | "The scheduler hasn't run in the last 15 minutes" or "disabled in Task Scheduler" | Double-click `Setup.cmd` in the installed folder to repair it. |

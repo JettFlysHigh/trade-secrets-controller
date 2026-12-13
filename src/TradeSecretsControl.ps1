@@ -62,6 +62,31 @@ $script:Icons = @{
 $styles = @"
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Style x:Key="KbFocus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border Margin="-3" CornerRadius="9" BorderThickness="2" BorderBrush="$($Theme.Focus)" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
+  <!-- Thin dark scrollbar (instead of the white Windows one): no arrows, transparent track, a rounded thumb that
+       brightens on hover. Hidden until the pointer is over the list or the keyboard is in it; the mouse wheel and keys
+       scroll either way. Applies to every scrollable area, including dropdown lists. -->
+  <Style x:Key="ScrollThumb" TargetType="Thumb">
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb">
+      <Border x:Name="T" CornerRadius="3" Background="$($Theme.SubtlePressed)"/>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="T" Property="Background" Value="$($Theme.Text3)"/></Trigger>
+        <Trigger Property="IsDragging" Value="True"><Setter TargetName="T" Property="Background" Value="$($Theme.Text2)"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="6"/><Setter Property="MinWidth" Value="6"/><Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Opacity" Value="0"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+      <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="0,2">
+        <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+      </Track>
+    </ControlTemplate></Setter.Value></Setter>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger>
+      <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger>
+    </Style.Triggers>
+  </Style>
   <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
   <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
   <Duration x:Key="Dur">$Dur</Duration>
@@ -642,7 +667,8 @@ function Update-View($data) {
   $E.MemoryValue.Foreground = Get-Brush $(switch ($band) { 'over' { $Theme.Fail } 'high' { $Theme.Warn } default { $Theme.Text } })
   if ($band -eq 'high') { $E.MemoryValue.Text = "$($v.Memory) · high" } elseif ($band -eq 'over') { $E.MemoryValue.Text = "$($v.Memory) · over" }
   Set-MemoryTip (Get-TsMemoryTip -LimitMB ([int]$lim) -HighMB $hi -RestartOn ([bool]($c -and $c.memoryRestartDuringSession)))
-  $first = ("$($v.Last)" -split '(?<=[.!?:])\s+', 2)[0]; $E.LastValue.Text = $first -replace '[.:]$', ''; $E.BtnLast.ToolTip = "$($v.Last)`nClick for the full activity history."
+  # The row is narrow: show the event ("Bot stopped"); the reason after the dash is in the tooltip and in Activity.
+  $first = (("$($v.Last)" -split '(?<=[.!?:])\s+', 2)[0] -split ' — ', 2)[0]; $E.LastValue.Text = $first -replace '[.:]$', ''; $E.BtnLast.ToolTip = "$($v.Last)`nClick for the full activity history."
   $E.LastValue.Foreground = if ($v.LastTone -in 'warn', 'fail') { Get-ToneBrush $v.LastTone } else { Get-Brush $Theme.Text }
   $E.LastWhen.Text = ("$($v.LastWhen)" -replace ' ET$', '')
   # Banner: only real problems (a pause is already shown in the Scheduling cell).
@@ -661,12 +687,12 @@ function Update-View($data) {
   } elseif ($running -or ($v.CanStop -and -not $v.CanStart)) {
     $script:BotAction = 'Stop'; $E.BtnBot.IsHitTestVisible = $true; $E.BtnBot.Focusable = $true; $E.BtnBot.IsEnabled = [bool]$v.CanStop; $E.BtnBot.Style = $W.FindResource('Secondary')
     $E.BtnBotIcon.Text = [string][char]0xE71A; $E.BtnBotText.Text = 'Stop bot'
-    $E.BtnBot.ToolTip = 'Stop the bot once it isn''t handling an alert or trade, then close Trade Secrets. Scheduling stays paused until the next trading day.'
+    $E.BtnBot.ToolTip = 'Stop the bot once it isn''t handling an alert or trade, then close Trade Secrets. Automation then stays paused for the rest of today; Start bot resumes it.'
   } else {
     $script:BotAction = 'Start'; $E.BtnBot.IsHitTestVisible = $true; $E.BtnBot.Focusable = $true; $E.BtnBot.IsEnabled = [bool]$v.CanStart; $inSession = $v.SessionOpen -and $v.NowET -ge $v.SessionOpen -and $v.NowET -lt $v.SessionClose
     $E.BtnBot.Style = $W.FindResource($(if ($v.CanStart -and $inSession) { 'Primary' } else { 'Secondary' }))
     $E.BtnBotIcon.Text = [string][char]0xE768; $E.BtnBotText.Text = 'Start bot'
-    $E.BtnBot.ToolTip = if ($v.CanStart) { 'Open Trade Secrets if needed and start the bot' } else { "Can't start right now: $($v.StatusSub)" }
+    $E.BtnBot.ToolTip = if ($v.CanStart -and $v.Scheduling -eq 'Paused for today') { 'Open Trade Secrets if needed, start the bot and resume automation for today' } elseif ($v.CanStart) { 'Open Trade Secrets if needed and start the bot' } else { "Can't start right now: $($v.StatusSub)" }
     [Windows.Controls.ToolTipService]::SetShowOnDisabled($E.BtnBot, $true)
   }
   # Scheduling control

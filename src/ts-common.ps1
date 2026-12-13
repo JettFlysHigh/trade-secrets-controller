@@ -152,7 +152,7 @@ function Get-TsLogFile { try { $c = Get-TsConfig; if ($c.logFile -and (Test-TsLo
 
 # ---------- state ----------
 function New-TsState {
-  [ordered]@{ day = $null; launches = 0; startAttempts = 0; launchedAt = $null; ownedPid = $null; startedByScheduler = $false
+  [ordered]@{ day = $null; launches = 0; startAttempts = 0; launchedAt = $null; ownedPid = $null; startedByScheduler = $false; seenStartedPid = $null; sessionBegun = $false
     closedToday = $false; sessionEndPids = $null; seenPids = @(); seenSince = $null; notified = @(); busy = $null; lastRun = $null; lastResult = 'never run'
     last = $null; history = @() }
 }
@@ -761,6 +761,7 @@ function Set-TsBusy($s, [string]$Kind) {
 function Reset-TsDay($s, [string]$today) {
   $s.day = $today; $s.launches = 0; $s.startAttempts = 0; $s.ownedPid = $null; $s.startedByScheduler = $false; $s.launchedAt = $null
   $s.closedToday = $false; $s.sessionEndPids = $null; $s.seenPids = @(); $s.seenSince = $null; $s.notified = @()
+  $s.seenStartedPid = $null; $s.sessionBegun = $false
 }
 function Invoke-TsTick([switch]$DryRun) {
   # One scheduler decision. Returns a short technical result. -DryRun only reads: it never acts, notifies, logs or saves.
@@ -771,24 +772,51 @@ function Invoke-TsTick([switch]$DryRun) {
   $now = Get-TsNowET; $today = $now.ToString('yyyy-MM-dd')
   if ($s.day -ne $today) { Reset-TsDay $s $today }
   $s.lastRun = $now.ToString('s')
+  $prev = "$($s.lastResult)" -replace '^ok: running, .*', 'ok: running'
   $result = Get-TsTickResult $c $s $now $today -DryRun:$DryRun
   $s.lastResult = $result
-  if (-not $DryRun) { Save-TsState $s; if ($result -notlike 'idle:*') { Write-TsLog $result } }
+  # The technical log records changes, not the same result every 5 minutes.
+  if (-not $DryRun) { Save-TsState $s; if ($result -notlike 'idle:*' -and ($result -replace '^ok: running, .*', 'ok: running') -ne $prev) { Write-TsLog $result } }
   $result
 }
 function Get-TsTickResult($c, $s, [datetime]$now, [string]$today, [switch]$DryRun) {
   if (-not $c.enabled) { return 'idle: scheduling disabled' }
   if ($c.pausedUntil -and $now -lt [datetime]$c.pausedUntil) { return "idle: paused until $($c.pausedUntil) ET" }
-  if ($c.overrideDate -eq $today) { return 'idle: manual override for today' }
   $sch = Get-TsSchedule $now $c
   if (-not $sch) { return 'idle: market closed today' }
+  $inSession = $now -ge $sch.Launch.AddSeconds(-30) -and $now -lt $sch.CloseAt
   $procs = @(Get-TsBotProcesses); $windows = @($procs | Where-Object HasWindow)
   $running = $procs.Count -gt 0
+  if ($inSession -and -not $s.sessionBegun) {   # also in a dry run (its state is never saved), so the preview matches
+    # First check of the session. A manual Start bot before the session (then a stop or close at 8:30) is not a stop
+    # "during market hours": forget it, so the scheduled start still happens.
+    $s.sessionBegun = $true
+    if ($s.launchedAt -and [datetime]$s.launchedAt -lt $sch.Launch.AddSeconds(-30)) {
+      $s.seenStartedPid = $null; $s.seenPids = @(); $s.seenSince = $null; $s.startedByScheduler = $false
+      if (-not $running) { $s.ownedPid = $null; $s.launchedAt = $null }
+    }
+  }
+  if ($c.overrideDate -eq $today) {
+    # Paused for today because you stopped or closed the bot. Starting it again yourself (in Trade Secrets) during the
+    # session resumes automation, so the scheduled shutdown applies again. Only on a verified status from one copy.
+    $resumed = $false
+    if ($inSession -and $windows.Count -eq 1 -and (Get-TsBotInstanceCount $procs) -le 1) { $st0 = Get-TsStatus; $resumed = $st0.Valid -and $st0.Started }
+    if (-not $resumed) { return 'idle: manual override for today' }
+    if ($DryRun) { return 'dryrun: would resume automation (bot started by hand)' }
+    [void](Update-TsConfig { param($x) if ($x.overrideDate -eq $today) { $x.overrideDate = $null } }); $c.overrideDate = $null
+    $s.seenStartedPid = [int]$windows[0].Id; $s.startedByScheduler = $false
+    Add-TsActivity $s 'ok' 'Bot manually started — automation resumed.'
+  }
   $owned = $s.ownedPid -and (@($procs | ForEach-Object Id) -contains [int]$s.ownedPid)
 
   # ---- during the session (the launch window opens 30 s early to absorb task-start jitter) ----
-  if ($now -ge $sch.Launch.AddSeconds(-30) -and $now -lt $sch.CloseAt) {
+  if ($inSession) {
     if ($running) {
+      # An instance that wasn't there at the last check (reopened by you) starts a new "since" for crash and restart
+      # detection, so an earlier restart or crash can't turn your later close into a "recovery".
+      if (@($s.seenPids).Count -and -not @($procs | Where-Object { @($s.seenPids) -contains [int]$_.Id }).Count) {
+        $s.seenPids = @(); $s.seenSince = $null; if (-not $owned) { $s.launchedAt = $null }
+      }
       # Remember every instance seen during the session (also ones you opened), so closing it is recognised as your choice.
       $s.seenPids = @(@($s.seenPids) + @($procs | ForEach-Object { [int]$_.Id }) | Select-Object -Unique)
       if (-not $s.seenSince) { $s.seenSince = $now.ToString('s') }
@@ -803,13 +831,21 @@ function Get-TsTickResult($c, $s, [datetime]$now, [string]$today, [switch]$DryRu
         if (-not $crash -and -not $reboot) {
           if ($DryRun) { return 'dryrun: would treat the closed bot as a manual stop' }
           [void](Update-TsConfig { param($x) $x.overrideDate = $today })
-          $s.ownedPid = $null; $s.seenPids = @()
-          Add-TsActivity $s 'info' 'Trade Secrets was closed manually. Automation paused for today.'
-          Send-TsNotifyOnce $s "manual-close-$today" 'paused for today' 'The bot was closed without a crash, so it will not be reopened today.'
+          $s.ownedPid = $null; $s.seenPids = @(); $s.seenStartedPid = $null
+          Add-TsActivity $s 'info' 'Trade Secrets manually closed — automation paused for today.'
+          Send-TsNotifyOnce $s "manual-close-$today" 'paused for today' 'Trade Secrets was closed (not a crash), so it will not be reopened today. Start bot in Trade Secrets Control resumes it.'
           return 'override: bot closed manually'
         }
+        # Gone without your doing: Windows recorded a crash of the app, or the PC restarted. The app isn't running, so
+        # nothing can be mid-trade; it is opened and started again (bounded by the daily limits).
         $why = if ($crash) { 'after a crash' } else { 'after a PC restart' }
-        $s.seenPids = @()
+        if (-not $DryRun) {
+          $late = $now -ge $sch.LastLaunch
+          $then = if ($late) { "It's past the latest automatic start time, so it wasn't restarted." } else { 'The controller will start it again if today''s limits allow.' }
+          Add-TsActivityOnce $s "unexpected-$($since.ToString('s'))" 'warn' $(if ($crash) { "Unexpected bot closure — Trade Secrets recorded a crash. $then" } else { "PC restarted during market hours — Trade Secrets wasn't running. $then" })
+          if ($crash) { Send-TsNotifyOnce $s "crash-$($since.ToString('s'))" 'closed unexpectedly' "Trade Secrets recorded a crash. $then" }
+        }
+        $s.seenPids = @(); $s.seenStartedPid = $null
       }
       if ($now -ge $sch.LastLaunch) { return 'idle: past the latest automatic start time' }
       if ([int]$s.launches -ge [int]$c.maxLaunchesPerDay) {
@@ -830,22 +866,32 @@ function Get-TsTickResult($c, $s, [datetime]$now, [string]$today, [switch]$DryRu
       if (-not $DryRun) { Add-TsActivityOnce $s "status-$today" 'warn' 'Bot status is unavailable, so automation is waiting.' }
       return "WARN: bot running but status not verifiable ($($st.Reason))"
     }
+    $pidNow = @($procs | ForEach-Object { [int]$_.Id })
     if (-not $st.Started) {
-      if ($owned -and $s.startedByScheduler) {
+      # Stopped after it was seen running this session (whoever started it): that's your manual stop. A bot that was
+      # never running this session (you only opened Trade Secrets, or an earlier Start failed) is started.
+      $wasRunning = ($s.seenStartedPid -and $pidNow -contains [int]$s.seenStartedPid) -or ($owned -and $s.startedByScheduler)
+      if ($wasRunning) {
         if ($DryRun) { return 'dryrun: would treat the stopped bot as a manual stop' }
         [void](Update-TsConfig { param($x) $x.overrideDate = $today })
-        Add-TsActivity $s 'info' 'Bot was stopped manually. Automation paused for today.'
-        Send-TsNotifyOnce $s "manual-stop-$today" 'paused for today' 'The bot was stopped by hand; automation leaves it alone for the rest of today.'
+        $s.seenStartedPid = $null; $s.startedByScheduler = $false
+        Add-TsActivity $s 'info' 'Bot manually stopped — automation paused for today.'
+        Send-TsNotifyOnce $s "manual-stop-$today" 'paused for today' 'The bot was stopped by hand, so it will not be started again today. Start bot in Trade Secrets Control resumes it.'
         return 'override: bot stopped manually'
       }
-      if ($owned) {
-        if ($now -ge $sch.LastLaunch) { return 'idle: owned bot not started; past the latest automatic start time' }
-        if ($DryRun) { return 'dryrun: would retry Start' }
-        return (Invoke-TsStartStep $c $s $today)
+      if ($now -ge $sch.LastLaunch) {
+        if (-not $DryRun) { Add-TsActivityOnce $s "open-late-$today" 'info' "Trade Secrets is open but the bot isn't running, and it's past the latest automatic start time." }
+        return 'idle: bot open but not started; past the latest automatic start time'
       }
-      if (-not $DryRun) { Add-TsActivityOnce $s "manual-open-$today" 'info' 'Trade Secrets is open but the bot is not running (opened by hand, so it was left alone).' }
-      return 'idle: bot open but not started (opened by hand; not touching it)'
+      if ($DryRun) { return 'dryrun: would press Start' }
+      return (Invoke-TsStartStep $c $s $today)
     }
+    # Running: remember it, so a later stop is recognised as yours.
+    $runPid = if ($windows.Count -eq 1) { [int]$windows[0].Id } else { $pidNow[0] }
+    if (-not $DryRun -and -not $s.seenStartedPid -and -not ($owned -and $s.startedByScheduler)) {
+      Add-TsActivityOnce $s "already-$today-$runPid" 'ok' 'Bot already running — no action needed.'
+    }
+    $s.seenStartedPid = $runPid
     if ($c.memoryRestartDuringSession -and $owned -and $st.Idle -and $now -lt $sch.LastLaunch) {
       $rend = Get-TsRenderer
       if ($rend -and $rend.PrivateMB -gt [int]$c.memoryRestartLimitMB -and [int]$s.launches -lt [int]$c.maxLaunchesPerDay -and [int]$s.startAttempts -lt [int]$c.maxStartAttemptsPerDay) {
@@ -855,12 +901,12 @@ function Get-TsTickResult($c, $s, [datetime]$now, [string]$today, [switch]$DryRu
         if (-not $r1.Ok) {
           if ($r1.Pressed -and $r1.Code -ne 'still-started') {
             # Stopped but not closed: not your manual stop. Let the next run start it again (bounded by the attempt limit).
-            $s.startedByScheduler = $false
+            $s.startedByScheduler = $false; $s.seenStartedPid = $null
             Add-TsActivity $s 'warn' "Memory restart stopped the bot but couldn't close Trade Secrets ($($r1.Message)). It will be started again."
           }
           return "memory restart deferred: $($r1.Message)"
         }
-        $s.ownedPid = $null; $s.seenPids = @()   # closed by us, not by you
+        $s.ownedPid = $null; $s.seenPids = @(); $s.seenStartedPid = $null   # closed by us, not by you
         Add-TsActivity $s 'info' "Restarting the bot to free memory ($($rend.PrivateMB) MB)."
         return (Invoke-TsStartStep $c $s $today -Launch -Why 'to free memory')
       }
@@ -881,7 +927,7 @@ function Get-TsTickResult($c, $s, [datetime]$now, [string]$today, [switch]$DryRu
     if ($DryRun) { return 'dryrun: would stop and close when idle' }
     Set-TsBusy $s 'stop'
     try { $r = Stop-TsBot -Close } finally { $s.busy = $null }
-    if ($r.Ok) { $s.closedToday = $true; $s.ownedPid = $null; Add-TsActivity $s 'ok' 'Shut down after the close.'; return "after-close: $($r.Message)" }
+    if ($r.Ok) { $s.closedToday = $true; $s.ownedPid = $null; Add-TsActivity $s 'ok' 'Bot stopped — scheduled shutdown.'; return "after-close: $($r.Message)" }
     switch ($r.Code) {
       'busy' { Add-TsActivityOnce $s "close-wait-$today" 'info' 'The bot is busy after the close; waiting for it to finish before shutting it down.' }
       'status-unavailable' { Add-TsActivityOnce $s "close-status-$today" 'warn' "Couldn't read the bot's status after the close, so it was left open." }
@@ -928,10 +974,10 @@ function Invoke-TsStartStep($c, $s, [string]$today, [switch]$Launch, [string]$Wh
     $r = Invoke-TsSafeStart $before -AllowLaunch:$canLaunch
   } finally { $s.busy = $null }
   if ($r.Launched) { $s.launches = [int]$s.launches + 1 }
-  if ($r.Pid -and ($r.Launched -or $s.ownedPid)) { $s.ownedPid = $r.Pid }
+  if ($r.Pid -and ($r.Launched -or $s.ownedPid -or $r.Pressed)) { $s.ownedPid = $r.Pid }
   if ($r.Ok) {
-    $s.startedByScheduler = $true
-    Add-TsActivity $s 'ok' $(if ($Why) { "Restarted automatically $Why." } else { 'Started automatically.' })
+    $s.startedByScheduler = $true; if ($r.Pid) { $s.seenStartedPid = [int]$r.Pid }
+    Add-TsActivity $s 'ok' $(if ($Why) { "Bot restarted — $Why." } elseif ($r.Code -eq 'already') { 'Bot already running — no action needed.' } else { 'Bot started — scheduled start.' })
   } else {
     $left = [int]$c.maxStartAttemptsPerDay - [int]$s.startAttempts
     Add-TsActivity $s 'fail' "Automatic start failed: $($r.Message).$(if ($left -gt 0) { ' Retrying in 5 minutes.' })"
@@ -951,10 +997,11 @@ function Invoke-TsManual([ValidateSet('Start', 'Stop', 'StopForce')][string]$Act
     try { $r = Invoke-TsSafeStart $before -AllowLaunch } finally { $s.busy = $null }
     if ($r.Launched) { $s.launches = [int]$s.launches + 1; $s.launchedAt = (Get-TsNowET).ToString('s') }
     if ($r.Ok) {
+      $wasPaused = $false; try { $wasPaused = (Get-TsConfig).overrideDate -eq $today } catch { }
       try { [void](Update-TsConfig { param($x) if ($x.overrideDate -eq $today) { $x.overrideDate = $null } }) } catch { Write-TsLog "WARN could not clear today's pause: $($_.Exception.Message)" }
-      if ($r.Pid) { $s.ownedPid = $r.Pid; if (-not $s.launchedAt) { $s.launchedAt = (Get-TsNowET).ToString('s') } }
+      if ($r.Pid) { $s.ownedPid = $r.Pid; $s.seenStartedPid = [int]$r.Pid; if (-not $s.launchedAt) { $s.launchedAt = (Get-TsNowET).ToString('s') } }
       $s.startedByScheduler = $true
-      Add-TsActivity $s 'ok' $(if ($r.Code -eq 'already') { 'Bot was already running.' } else { 'Started manually.' })
+      Add-TsActivity $s 'ok' $(if ($r.Code -eq 'already' -and -not $wasPaused) { 'Bot already running — no action needed.' } elseif ($wasPaused) { 'Bot manually started — automation resumed.' } else { 'Bot manually started.' })
     } else { Add-TsActivity $s 'fail' "Couldn't start the bot: $($r.Message)." }
     Write-TsLog "CONTROL manual start: $($r.Message)"; Save-TsState $s
     return [pscustomobject]@{ Code = $(if ($r.Ok) { 'ok' } else { 'failed' }); Message = $r.Message }
@@ -963,8 +1010,8 @@ function Invoke-TsManual([ValidateSet('Start', 'Stop', 'StopForce')][string]$Act
   try { $r = Stop-TsBot -Close -Force:($Action -eq 'StopForce') } finally { $s.busy = $null }
   if ($r.Ok) {
     try { [void](Update-TsConfig { param($x) $x.overrideDate = $today }) } catch { Write-TsLog "WARN could not save today's pause: $($_.Exception.Message)" }
-    $s.ownedPid = $null; $s.seenPids = @()
-    Add-TsActivity $s 'ok' 'Bot stopped. Automation paused for today.'
+    $s.ownedPid = $null; $s.seenPids = @(); $s.seenStartedPid = $null
+    Add-TsActivity $s 'ok' 'Bot manually stopped — automation paused for today.'
   } elseif ($r.Code -ne 'busy') {
     $msg = if ($r.Code -eq 'status-unavailable') { "Couldn't read the bot's status, so it wasn't stopped. Stop it in Trade Secrets." } else { "Couldn't stop the bot: $($r.Message)." }
     Add-TsActivity $s 'fail' $msg
@@ -1069,6 +1116,12 @@ function Get-TsView {
     $v.StatusSub = switch ("$($Status.Reason)") { 'malformed' { 'Unexpected status response from the app' } 'not-owned' { 'Status is coming from another program' } default { "The app is open but isn't answering status checks" } }
   } elseif (-not $Status.Started) {
     $v.StatusTitle = 'Not running'; $v.StatusSub = "Trade Secrets is open, but the bot isn't started"; $v.StatusTone = 'warn'
+    $sch0 = if ($c) { Get-TsSchedule $Now $c } else { $null }
+    if ($sch0 -and $c.enabled -and $c.overrideDate -ne $today -and -not ($c.pausedUntil -and $Now -lt [datetime]$c.pausedUntil) -and
+        $Now -ge $sch0.Launch.AddSeconds(-30) -and $Now -lt $sch0.LastLaunch -and $windows.Count -eq 1 -and
+        -not ($s -and ($s.seenStartedPid -or ($s.ownedPid -and $s.startedByScheduler) -or [int]$s.startAttempts -ge [int]$c.maxStartAttemptsPerDay))) {
+      $v.StatusSub = 'Trade Secrets is open; the bot will be started at the next check'
+    }
   } else {
     $v.StatusTitle = 'Running'; $v.StatusTone = 'ok'
     $v.StatusSub = if ($Status.Idle) { 'Waiting for alerts' } else { $a = $Status.Action; if ($a.Length -gt 44) { $a = $a.Substring(0, 43) + '…' }; "Working · $a" }
@@ -1084,7 +1137,9 @@ function Get-TsView {
     $v.Scheduling = 'Paused'; $v.SchedulingTone = 'warn'
     $v.Banner = "Automation paused until $(Format-TsTime ([datetime]$c.pausedUntil) -Day). Resume to re-enable."
   } elseif ($c.overrideDate -eq $today) {
-    $v.Scheduling = 'Paused for today'; $v.SchedulingTone = 'warn'; $v.Banner = 'Automation paused for today. Resume to re-enable.'
+    $v.Scheduling = 'Paused for today'; $v.SchedulingTone = 'warn'
+    $nx = Get-TsNextOperation $c $s $Now $false
+    $v.Banner = "Paused for today: the bot was stopped or Trade Secrets was closed by hand.$(if ($nx.AtET) { " Automation resumes $(Format-TsTime $nx.AtET -Day)." }) Start bot or Resume schedule resumes it sooner."
   } else { $v.Scheduling = 'On'; $v.SchedulingTone = 'ok' }
 
   if (-not $ConfigError -and $c.enabled -and -not $v.Banner) {
@@ -1093,7 +1148,9 @@ function Get-TsView {
     elseif (-not $s.lastRun -or ($Now - [datetime]$s.lastRun).TotalMinutes -gt 15) { $v.Banner = "The scheduler hasn't run in the last 15 minutes."; $v.BannerTone = 'warn' }
   }
 
-  $next = if ($c -and -not $ConfigError) { Get-TsNextOperation $c $s $Now $running } else { @{ Kind = 'none'; AtET = $null; Label = '—' } }
+  # Trade Secrets open but the bot not started counts as not running: the next check starts it.
+  $botOn = $running -and -not ($Status -and $Status.Valid -and -not $Status.Started)
+  $next = if ($c -and -not $ConfigError) { Get-TsNextOperation $c $s $Now $botOn } else { @{ Kind = 'none'; AtET = $null; Label = '—' } }
   $v.NextLabel = if ($next.Kind -eq 'none') { 'Next' } else { $next.Label }
   $v.NextValue = if ($next.AtET) { Format-TsTime $next.AtET -Day:($next.AtET.Date -ne $Now.Date) } else { $next.Label }
   $v.NextAtET = $next.AtET
