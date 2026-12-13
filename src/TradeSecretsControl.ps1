@@ -1062,7 +1062,6 @@ function Show-Activity([switch]$NoDialog) {
   Background="$($Theme.Bg)" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <DockPanel Margin="18,10,18,14">
     <Grid DockPanel.Dock="Bottom" Margin="0,10,0,0">
-      <Button x:Name="Log" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Content="Open technical _log"/>
       <Button x:Name="Close" Style="{StaticResource Secondary}" Width="92" HorizontalAlignment="Right" Content="_Close" IsCancel="True"/>
     </Grid>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="List" Margin="0,0,6,0"/></ScrollViewer>
@@ -1071,7 +1070,7 @@ function Show-Activity([switch]$NoDialog) {
 "@
   $aw = New-TscWindow $x; $list = $aw.FindName('List')
   $items = @($s.history | Where-Object { $_ -and $_.at } | Sort-Object { [datetime]$_.at } -Descending)
-  if (-not $items) { $t = New-Object Windows.Controls.TextBlock; $t.Text = 'No activity yet'; $t.Foreground = Get-Brush $Theme.Text2; $t.Margin = '4,14,0,0'; [void]$list.Children.Add($t) }
+  if (-not $items) { $t = New-Object Windows.Controls.TextBlock; $t.Text = 'No recent activity'; $t.Foreground = Get-Brush $Theme.Text2; $t.Margin = '4,14,0,0'; [void]$list.Children.Add($t) }
   $day = $null
   for ($i = 0; $i -lt $items.Count; $i++) {
     $h = $items[$i]; $at = [datetime]$h.at
@@ -1111,17 +1110,22 @@ function Show-Activity([switch]$NoDialog) {
     }
     [void]$g.Children.Add($tm); [void]$g.Children.Add($ic); [void]$g.Children.Add($sp); [void]$list.Children.Add($g)
   }
-  $aw.FindName('Log').Add_Click({ $f = Get-TsLogFile; if (Test-Path $f) { Start-Process notepad.exe "`"$f`"" } })
   $script:Aw = $aw; $aw.FindName('Close').Add_Click({ $script:Aw.Close() })
   if ($NoDialog) { return $aw }
   $aw.Owner = $W; [void]$aw.ShowDialog()
+}
+function Format-TsPath([string]$p) {
+  # Shown and copied paths use %LOCALAPPDATA% / %USERPROFILE%, so a shared report doesn't include the Windows user name.
+  foreach ($v in 'LOCALAPPDATA', 'USERPROFILE') { $r = [Environment]::GetEnvironmentVariable($v)
+    if ($r -and $p.StartsWith($r, [StringComparison]::OrdinalIgnoreCase)) { return "%$v%" + $p.Substring($r.Length) } }
+  $p
 }
 function Get-DetailsText {
   $d = $Data; $c = $d.Config; $lines = New-Object Collections.Generic.List[string]
   $add = { param($k, $v) $lines.Add(('{0,-22} {1}' -f $k, $v)) }
   & $add 'Controller version' $TsVersion
-  & $add 'Data folder' $TsRoot
-  & $add 'Log file' (Get-TsLogFile)
+  & $add 'Data folder' (Format-TsPath $TsRoot)
+  & $add 'Log file' (Format-TsPath (Get-TsLogFile))
   if ($d.ConfigError) { & $add 'Settings' "ERROR: $($d.ConfigError)" }
   if ($d.Task -and $d.Task.Installed) {
     & $add 'Scheduler task' "$($c.taskPath)$($c.taskName) - $($d.Task.State)"
@@ -1146,10 +1150,16 @@ function Show-Details([switch]$NoDialog, $Owner = $W) {
   <StackPanel Margin="22,18,22,16">
     <TextBlock Text="Unofficial add-on, not affiliated with the makers of Trade Secrets. Technical information for troubleshooting." TextWrapping="Wrap" FontSize="12" Foreground="$($Theme.Text2)" Margin="0,4,0,12"/>
     <TextBox x:Name="Info" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="Wrap" BorderThickness="0" Padding="10,8"/>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-      <Button x:Name="Copy" Style="{StaticResource Secondary}" Width="96" Content="Co_py"/>
-      <Button x:Name="Close" Style="{StaticResource Secondary}" Width="96" Margin="8,0,0,0" Content="_Close" IsCancel="True"/>
-    </StackPanel>
+    <Grid Margin="0,12,0,0">
+      <Button x:Name="Log" Style="{StaticResource Quiet}" Margin="-15.5,0,0,0" HorizontalAlignment="Left" AutomationProperties.Name="View technical log"
+        ToolTip="Opens the detailed log of the controller's actions in Notepad">
+        <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="12.5" Text="&#xE8A5;" Margin="0,1,7,0" VerticalAlignment="Center"/><AccessText Text="View technical _log" VerticalAlignment="Center"/></StackPanel>
+      </Button>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="Copy" Style="{StaticResource Secondary}" Width="96" Content="Co_py"/>
+        <Button x:Name="Close" Style="{StaticResource Secondary}" Width="96" Margin="8,0,0,0" Content="_Close" IsCancel="True"/>
+      </StackPanel>
+    </Grid>
   </StackPanel>
 </Window>
 "@
@@ -1157,6 +1167,10 @@ function Show-Details([switch]$NoDialog, $Owner = $W) {
   [Windows.Automation.AutomationProperties]::SetName($info, 'Technical details')
   $script:Dw = $dw; $script:DInfo = $info
   $dw.FindName('Copy').Add_Click({ [Windows.Clipboard]::SetText($script:DInfo.Text) })
+  # No log yet: dimmed (not disabled, whose look is a grey box) and explained in the tooltip; clicking does nothing.
+  $lb = $dw.FindName('Log')
+  if (-not (Test-Path -LiteralPath (Get-TsLogFile))) { $lb.Opacity = 0.5; $lb.ToolTip = 'No log yet: it starts with the first start, shutdown or problem' }
+  $lb.Add_Click({ $f = Get-TsLogFile; if (Test-Path -LiteralPath $f) { Start-Process notepad.exe "`"$f`"" } })
   $dw.FindName('Close').Add_Click({ $script:Dw.Close() })
   if ($NoDialog) { return $dw }
   $dw.Owner = $Owner; [void]$dw.ShowDialog()

@@ -1,5 +1,5 @@
 ﻿# Removes this copy's scheduled task and its Start menu and desktop shortcuts. Trade Secrets itself is not touched.
-# Your settings, state and activity log stay in the data folder (%LOCALAPPDATA%\TradeSecretsController by default, or
+# Your settings, state and technical log stay in the data folder (%LOCALAPPDATA%\TradeSecretsController by default, or
 # next to these scripts in portable mode) so a reinstall picks them up, unless you add -RemoveData.
 # If the task now runs another copy (you updated to a newer folder), it is left alone: run Uninstall.cmd in that folder.
 #
@@ -47,7 +47,7 @@ if ($lk -and (Test-Path -LiteralPath "$lk\shell\open\command")) {
   if ($dir -and (Test-TsSameFolder $dir $PSScriptRoot)) { Remove-Item -LiteralPath $lk -Recurse -Force; 'notification link removed' }
 }
 
-if (-not $RemoveData) { "Settings and activity log kept in $TsRoot"; return }
+if (-not $RemoveData) { "Settings, Activity history and technical log kept in $TsRoot"; return }
 if ($keptFor -and -not (Test-TsSameFolder $TsRoot $PSScriptRoot)) {
   "Data NOT removed: the copy in $keptFor still uses $TsRoot. Uninstall that copy with -RemoveData instead."; return
 }
@@ -58,7 +58,7 @@ foreach ($f in @('config.json', 'state.json', 'controller.log', 'controller.log.
 }
 # A custom log (settings: logFile) is removed only when it is inside the data folder; elsewhere it is left for you.
 if ($log -and (Test-Path -LiteralPath $log)) {
-  if ((Test-TsSameFolder (Split-Path $log) $TsRoot)) { Remove-Item -LiteralPath $log -Force; "removed $log" } else { "custom activity log kept: $log" }
+  if ((Test-TsSameFolder (Split-Path $log) $TsRoot)) { Remove-Item -LiteralPath $log -Force; "removed $log" } else { "custom technical log kept: $log" }
 }
 $ud = Join-Path $TsRoot 'updates'; if (Test-Path -LiteralPath $ud) { Remove-Item -LiteralPath $ud -Recurse -Force; "removed $ud" }
 Get-ChildItem -LiteralPath $TsRoot -Filter '*.json.*.tmp' -File -ErrorAction SilentlyContinue | Remove-Item -Force

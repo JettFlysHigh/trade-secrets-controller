@@ -1118,7 +1118,7 @@ function Get-TsView {
     $at = [datetime]$last.at; $ci = [Globalization.CultureInfo]::GetCultureInfo('en-US')
     $when = if ($at.Date -eq $Now.Date) { $at.ToString('h:mm tt', $ci) } elseif ($at.Date -eq $Now.Date.AddDays(-1)) { 'Yesterday ' + $at.ToString('h:mm tt', $ci) } else { $at.ToString('MMM d, h:mm tt', $ci) }
     $v.Last = $last.text; $v.LastWhen = "$when ET"; $v.LastTone = $(switch ($last.outcome) { 'ok' { 'ok' } 'warn' { 'warn' } 'fail' { 'fail' } default { 'neutral' } })
-  } else { $v.Last = 'No activity yet'; $v.LastWhen = ''; $v.LastTone = 'neutral' }
+  } else { $v.Last = 'No recent activity'; $v.LastWhen = ''; $v.LastTone = 'neutral' }
 
   $statusOk = $Status -and $Status.Valid -and $windows.Count -le 1
   $v.CanStart = -not $busy -and -not $ConfigError -and (-not $running -or ($statusOk -and -not $Status.Started))

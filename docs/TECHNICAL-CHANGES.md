@@ -3,6 +3,15 @@
 Implementation notes for developers and reviewers. The user-facing summary of each release is in
 [CHANGELOG.md](../CHANGELOG.md) and on the GitHub release page; the full history is in the pull requests and commits.
 
+## 1.1.1 - 2026-12-12
+
+- Activity window: the `Log` button is gone; Technical details has a Quiet-style **View technical log** button (bottom
+  left, disabled with a tooltip until the log exists) that opens `Get-TsLogFile` in Notepad as before.
+- Empty state "No recent activity" in `Get-TsUiData` (Last activity) and the Activity window.
+- `Format-TsPath`: Technical details shows and copies `$TsRoot` and the log path with `%LOCALAPPDATA%` /
+  `%USERPROFILE%` instead of the expanded profile path.
+- Setup/uninstall messages say "technical log" for `controller.log` (Activity history lives in `state.json`).
+
 ## 1.1.0 - 2026-12-12
 
 Minor version: adds update checking and downloading. Memory monitoring, the restart thresholds, idle checks and
