@@ -9,7 +9,7 @@ The project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html): `MA
 ## Where the version lives
 
 [`src/VERSION`](../src/VERSION) is the only place the version is written. `ts-common.ps1` reads it (`$TsVersion`), the
-Settings window and Details show it, `install.ps1` refuses to install a copy without a valid one, `tools/package.ps1`
+Settings window and Technical details show it, `install.ps1` refuses to install a copy without a valid one, `tools/package.ps1`
 names the ZIP after it, and the release workflow checks that the tag matches it. The tests check that `VERSION`,
 `CHANGELOG.md` and the package name agree.
 

@@ -635,6 +635,21 @@ Test 'view: scheduling, banner and pause wording' {
   $v = View -ConfigError 'bad'; ShouldEq "$($v.Scheduling)|$($v.BannerTone)" 'Unavailable|fail' 'config error'; Should (-not $v.CanStart) 'no start'
   ShouldEq (View -Procs (P) -Status (S) -Renderer ([pscustomobject]@{ PrivateMB = 4100 })).MemoryTone 'warn' 'memory warn'
 }
+Test 'view: memory tooltip states the configured thresholds and whether memory restarts are on' {
+  $off = Get-TsMemoryTip -LimitMB 4000 -HighMB 3000 -RestartOn $false
+  ShouldLike $off '*Trade Secrets page*not by the whole app*' 'scope'
+  ShouldLike $off '*Normal below 3,000 MB, high from 3,000 MB, over the limit above 4,000 MB*' 'bands'
+  ShouldLike $off '*Automatic memory restarts are off*' 'off'
+  $on = Get-TsMemoryTip -LimitMB 5000 -HighMB 3750 -RestartOn $true
+  ShouldLike $on '*above 5,000 MB*' 'limit'; ShouldLike $on '*3,750 MB*' 'high'; ShouldLike $on "*restarts are on*only while it's idle*" 'on'
+}
+Test 'ui: Technical details is in Settings, not on the main window; memory row has no caption' {
+  $ui = Get-Content -Raw (Join-Path $Root 'src\TradeSecretsControl.ps1')
+  $main = $ui.Substring(0, $ui.IndexOf('$script:W = New-TscWindow'))
+  Should ($main -notmatch 'BtnDetails|&#xE712;') 'no ellipsis button on the main window'
+  Should ($main -match 'Text="Memory usage"' -and $main -notmatch 'MemCaption|Page memory') 'memory label'
+  Should ($ui -match 'x:Name="Details"[^>]*AutomationProperties.Name="Technical details"' -and $ui -match 'Show-Details -Owner \$script:Sw') 'Settings opens Technical details'
+}
 Test 'view: next operation, countdown and market text' {
   $c = ConvertTo-TsConfig ([pscustomobject]@{ enabled = $true })
   $n = Get-TsNextOperation $c $null ([datetime]'2026-12-07T08:52') $false; ShouldEq "$($n.Kind) $($n.AtET.ToString('s'))" 'start 2026-12-07T09:10:00' 'before open'
@@ -828,7 +843,10 @@ if (-not $SkipUi) {
   Test 'ui: every window renders at 100/125/150 % without clipped text' {
     $out = Join-Path $TestRoot 'shots'
     $rows = & (Join-Path $Root 'tools\render-screenshots.ps1') -OutDir $out -PassThru
-    ShouldEq @($rows).Count 36 'renders'  # 12 scenarios x 3 scales
+    ShouldEq @($rows).Count 39 'renders'  # 13 scenarios x 3 scales
+    $hi = @($rows | Where-Object { $_.Scenario -eq 'memory-high' })[0].MemoryTip
+    ShouldLike $hi.Tip '*high from 3,000 MB, over the limit above 4,000 MB*restarts are off*' 'memory tooltip in the window'
+    ShouldEq $hi.Help $hi.Tip 'screen-reader help text'; ShouldEq $hi.Duration 30000 'tooltip stays long enough to read'
     $bad = @($rows | Where-Object Clipped -ne 'none'); Should ($bad.Count -eq 0) "no clipping ($($bad | ForEach-Object { "$($_.Scenario) $($_.Scale): $($_.Clipped)" }))"
   }
 }

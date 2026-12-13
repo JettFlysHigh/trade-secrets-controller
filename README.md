@@ -82,7 +82,9 @@ Everything is done in the **Trade Secrets Control** window (Start menu or deskto
 | Turn it off until you turn it back on | **Settings** > switch off **Start and stop automatically** > **Save**. The scheduled task keeps running but does nothing. |
 | Start or stop the bot now | **Start bot** / **Stop bot**. **Stop bot** also closes the Trade Secrets window. If the bot is busy, you're asked before anything is interrupted. A manual stop pauses automation until the next trading day. |
 | Change the start or shutdown times | **Settings** (all times are Eastern Time) |
-| See what happened | **Activity** (recent actions) and **Details** (information for troubleshooting) |
+| See what happened | **Activity** (recent actions) |
+| Check the bot's memory | Hover over **Memory usage** for what it measures, the limits and whether automatic memory restarts are on |
+| Get information for troubleshooting | **Settings** > **Technical details** (version, file locations, **Copy**) |
 
 Good to know:
 
@@ -103,7 +105,7 @@ Good to know:
 **Market closed**<br>
 <img src="screenshots/closed.png" width="320" alt="Market closed">
 
-**Settings** (the installed version is shown at the bottom)<br>
+**Settings** (the installed version and **Technical details** are at the bottom)<br>
 <img src="screenshots/settings.png" width="320" alt="Settings">
 
 **Activity**<br>
@@ -228,9 +230,9 @@ Report security problems privately through
 | "The scheduler isn't installed" | Double-click `Setup.cmd` in the controller's folder. |
 | "The scheduler hasn't run in the last 15 minutes" or "disabled in Task Scheduler" | Double-click `Setup.cmd` in the installed folder to repair it. |
 | "Not responding" (Open, but not answering) | Trade Secrets is open but isn't reporting its status, so nothing is stopped automatically. Restart Trade Secrets. If it continues after a Trade Secrets update, please [open an issue](https://github.com/JettFlysHigh/trade-secrets-controller/issues). |
-| "Settings can't be used: ..." | `config.json` has an invalid value, and the message names it. **Details** shows the data folder: open `config.json` there with Notepad and correct the value, or delete `config.json`, double-click `Setup.cmd` again to get the defaults and click **Turn on schedule**. |
+| "Settings can't be used: ..." | `config.json` has an invalid value, and the message names it. **Settings** > **Technical details** shows the data folder: open `config.json` there with Notepad and correct the value, or delete `config.json`, double-click `Setup.cmd` again to get the defaults and click **Turn on schedule**. |
 | A Windows security warning | See [Windows security warnings](#windows-security-warnings). |
-| Something else | Check **Activity** and **Details** in the control window, and the activity log (`controller.log` in the data folder). Leave account details out of any [issue](https://github.com/JettFlysHigh/trade-secrets-controller/issues) you open. |
+| Something else | Check **Activity** and **Settings** > **Technical details** in the control window, and the activity log (`controller.log` in the data folder). Leave account details out of any [issue](https://github.com/JettFlysHigh/trade-secrets-controller/issues) you open. |
 
 ## Advanced
 
@@ -268,10 +270,10 @@ directly under `C:\`). If you remove the task, double-click `Setup.cmd` again to
 
 **Settings** in the control window has the start time, the latest automatic start, the wait after the close, the
 shutdown deadline and the optional memory-triggered restart (off by default). All times are Eastern. The installed
-version is shown at the bottom.
+version and **Technical details** are at the bottom.
 
 Everything is stored in `config.json` in the data folder: `%LOCALAPPDATA%\TradeSecretsController` (paste that into
-File Explorer's address bar), or the controller's own folder in portable mode. **Details** in the control window and
+File Explorer's address bar), or the controller's own folder in portable mode. **Technical details** (in Settings) and
 `.\Setup.cmd -Status` show which folder is used. Advanced options are edited in that file; see
 [`src/config.example.json`](src/config.example.json) for all keys:
 

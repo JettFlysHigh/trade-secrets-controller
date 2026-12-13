@@ -841,6 +841,20 @@ function Get-TsMarketText($c, [datetime]$now) {
   if ($now -lt $ses.Close) { return @{ Text = "Open now · $hours$early"; Tone = 'ok' } }
   @{ Text = "Closed for the day · $hours$early"; Tone = 'neutral' }
 }
+function Get-TsMemoryTip {
+  # Plain-English tooltip for the control window's "Memory usage" row. It describes the thresholds and the setting that
+  # decide a memory restart (see the restart step in the scheduler); it doesn't change them.
+  param([int]$LimitMB, [int]$HighMB, [bool]$RestartOn)
+  $mb = { param($n) '{0:N0} MB' -f $n }
+  $what = "Memory used by the Trade Secrets page (the web page inside the bot that shows its dashboard), not by the whole app."
+  $bands = "Normal below $(& $mb $HighMB), high from $(& $mb $HighMB), over the limit above $(& $mb $LimitMB). The two marks on the bar show these values."
+  $restart = if ($RestartOn) {
+    "Automatic memory restarts are on: above $(& $mb $LimitMB), a bot started by the schedule is restarted to free memory, only while it's idle (never during an alert or trade), before the ""No starts after"" time and within the daily start limits."
+  } else {
+    "Automatic memory restarts are off: the daily shutdown clears the memory. You can turn them on in Settings."
+  }
+  "$what`n`n$bands`n`n$restart"
+}
 function Get-TsView {
   # Everything the control window shows, as plain data (tone: ok | warn | fail | accent | neutral).
   param($Config, $ConfigError, $State, $Processes, $Status, $Renderer, $Task, [datetime]$Now)
