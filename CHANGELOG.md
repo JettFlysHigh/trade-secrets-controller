@@ -9,29 +9,33 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
-### Changed
-- **A tidier main window.** Same look, better placement:
-  - The time of the next start or shutdown now sits beside the countdown.
-  - The market's status heads the timeline: open or closed, and when it next closes or opens (for example "Closes at
-    4:00 PM ET" or "Opens Mon 9:30 AM ET"), including early closes and holidays.
-  - The memory bar now spans the full width.
-  - Settings moved to the bottom right.
-- **An earlier shutdown deadline: 5:00 PM ET instead of 7:00 PM.** The bot is still shut down at 4:10 PM ET (10 minutes
-  after an early close) once it isn't handling an alert or trade. If it's still busy at the deadline, it's never
-  stopped: it's left running and you're notified, now two hours sooner. On early-close days the deadline moves earlier
-  by the same amount (2:00 PM ET after a 1:00 PM close). **Existing installations keep their current deadline**; to
-  use the new one, choose 5:00 PM in **Settings** > **Shutdown deadline**. A wait after the close of 30 minutes or more
-  needs a later deadline, and Settings says so.
-- **A simpler countdown.** The shutdown countdown no longer repeats the deadline ("until 7:00 PM"); hover over it to see
-  the deadline.
-- **A clearer memory display.** "Page memory" is now called **Memory usage**, and the small text under the bar is gone.
-  The bar, its colors and its two marks are unchanged. Hover over the row for a plain-English explanation: it measures
-  the Trade Secrets page inside the bot (not the whole app), when the value counts as high, where the restart limit is,
-  and whether automatic memory restarts are on.
-- **Technical details moved to Settings.** The "…" button on the main window is now **Technical details**, at the
-  bottom of Settings next to the version. It opens the same troubleshooting information, including **Copy**.
+## [1.1.0] - 2026-12-12
 
-Developers: the technical details of this release are in [docs/TECHNICAL-CHANGES.md](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/docs/TECHNICAL-CHANGES.md#103---unreleased).
+Install over 1.0.2 as usual: your settings, activity history and automatic schedule are kept.
+
+### Added
+- **Updates from inside the controller.** A new **Updates** section in Settings shows your version and whether a newer
+  one is available. **Download** gets it from the official GitHub release, shows the progress and checks it against
+  the published SHA-256 checksum. Only a matching download is kept: it's extracted into its own folder, and
+  **Open folder** takes you to `Setup.cmd`. Nothing is ever installed automatically, and the bot is never interrupted.
+  (A matching checksum proves the file is complete and unchanged, not that the software is safe; release notes and
+  checksums are linked if you'd like to check yourself.)
+- **Update notifications** (on by default, can be turned off in Settings). About once a day the controller asks
+  GitHub whether a new version exists. If so, a small blue dot appears beside **Settings** and you get one Windows
+  notification; clicking either opens the Updates section. No account or personal information is sent.
+
+### Changed
+- **Tidier main window.** The market's status now heads the timeline, the time of the next start or shutdown sits
+  beside the countdown, and the memory bar spans the full width. "Page memory" is now **Memory usage** (hover for an
+  explanation), and **Technical details** moved from the "…" button into Settings.
+- **Tidier Settings.** Sections are separated, longer explanations moved into tooltips, and three settings have
+  clearer names: **Latest start time**, **Shutdown delay** and **Automatic memory restart**.
+- **Shutdown deadline: 5:00 PM ET instead of 7:00 PM** (2:00 PM on early-close days). The bot is still shut down at
+  4:10 PM ET, only when it isn't handling an alert or trade. If it's still busy at the deadline it keeps running and
+  you're notified, now sooner. **Existing installations keep their current deadline**; to switch, choose 5:00 PM in
+  **Settings** > **Shutdown deadline**.
+
+Developers: the technical details of this release are in [docs/TECHNICAL-CHANGES.md](https://github.com/JettFlysHigh/trade-secrets-controller/blob/main/docs/TECHNICAL-CHANGES.md#110---2026-12-12).
 
 ## [1.0.2] - 2026-12-12
 
@@ -155,7 +159,8 @@ is replaced by `src/VERSION`.
 | 2026-12-10 | `d282988` | Control window: refinement pass |
 | 2026-12-10 | `3b21227` | Own taskbar button and icon instead of PowerShell's |
 
-[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/JettFlysHigh/trade-secrets-controller/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.1.0
 [1.0.2]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.2
 [1.0.1]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.1
 [1.0.0]: https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v1.0.0

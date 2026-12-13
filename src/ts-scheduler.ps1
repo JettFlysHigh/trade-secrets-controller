@@ -34,6 +34,8 @@ if ($Action -eq 'Tick') {
     & $notifyOnce $_.Exception.Message
     exit 1
   } finally { Exit-TsLock $lock }
+  # Update check: after the decision and outside the lock, at most once a day, a few seconds at most; never fatal.
+  try { [void](Invoke-TsUpdateCheck -IfDue -Notify) } catch { }
   exit 0
 }
 

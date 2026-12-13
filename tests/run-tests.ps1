@@ -21,7 +21,7 @@ $env:TSC_DATA_DIR = Join-Path $TestRoot 'data'
 
 # Real implementations kept for the tests that check them.
 $script:Real = @{
-  Launch = ${function:Invoke-TsLaunch}; Press = ${function:Invoke-TsButton}; CloseWin = ${function:Close-TsWindow}; Toast = ${function:Send-TsToast}
+  Launch = ${function:Invoke-TsLaunch}; Press = ${function:Invoke-TsButton}; CloseWin = ${function:Close-TsWindow}; Toast = ${function:Send-TsToast}; Http = ${function:Invoke-TsHttp}
   ToEt = ${function:ConvertTo-TsET}; ToLocal = ${function:ConvertTo-TsLocal}
 }
 $FakeExe = Join-Path $TestRoot 'Trade Secrets.exe'; Set-Content $FakeExe 'not a real program'
@@ -32,8 +32,9 @@ function Reset-Mock {
     Now = [datetime]'2026-12-07T09:10:05'; Procs = @(); Status = $null; Owner = $null; Table = @(); Crash = @()
     Boot = [datetime]'2026-12-01T08:00:00'; Calls = (New-Object Collections.ArrayList)
     Buttons = @{ 'Start' = $true; 'Stop' = $true; 'Close window' = $true }
-    StartWorks = $true; StopWorks = $true; OnSleep = $null; OnLaunch = $null; BeforeGuard = $null
+    StartWorks = $true; StopWorks = $true; OnSleep = $null; OnLaunch = $null; BeforeGuard = $null; Http = @{}
   }
+  Remove-Item (Join-Path $env:TSC_DATA_DIR 'updates') -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item (Join-Path $env:TSC_DATA_DIR '*') -Force -ErrorAction SilentlyContinue
 }
 function Get-TsNowET { $M.Now }
@@ -53,7 +54,15 @@ function Invoke-TsLaunch([string]$Exe) {
   [void]$M.Calls.Add('launch')
   if ($M.OnLaunch) { & $M.OnLaunch } else { Set-Bot -Started $false }
 }
-function Send-TsToast([string]$Title, [string]$Body) { [void]$M.Calls.Add("toast $Title") }
+function Send-TsToast([string]$Title, [string]$Body, [string]$Launch) { [void]$M.Calls.Add("toast $Title$(if ($Launch) { " -> $Launch" })") }
+# GitHub: $M.Http maps a URL to text, a file to copy (OutFile), or a scriptblock (e.g. one that throws).
+function Invoke-TsHttp([string]$Url, [string]$OutFile, [long]$MaxBytes = 1MB, $Progress) {
+  [void]$M.Calls.Add("http $Url"); $v = $M.Http[$Url]
+  if ($null -eq $v) { $x = New-Object Exception('not found'); $x.Data['HttpStatus'] = 404; throw $x }
+  if ($v -is [scriptblock]) { return (& $v) }
+  if ($OutFile) { Copy-Item -LiteralPath $v -Destination $OutFile -Force; if ($Progress) { $Progress.Received = (Get-Item $OutFile).Length }; return }
+  $v
+}
 function Test-TsButton([string]$Name) { @($M.Procs | Where-Object HasWindow).Count -eq 1 -and $M.Buttons[$Name] }
 # Same copy rule as the real Invoke-TsButton/Close-TsWindow: exactly one running copy and exactly one window.
 function Test-MockOneCopy {
@@ -701,6 +710,123 @@ Test 'ui: theme colours meet WCAG contrast' {
   }
 }
 
+# ================= updates =================
+$UpRepo = 'https://github.com/JettFlysHigh/trade-secrets-controller'
+$UpApi = 'https://api.github.com/repos/JettFlysHigh/trade-secrets-controller/releases/latest'
+function New-UpRelease([string]$V = '9.9.9', [hashtable]$Change = @{}) {
+  $r = [ordered]@{ tag_name = "v$V"; draft = $false; prerelease = $false; html_url = "$UpRepo/releases/tag/v$V"
+    assets = @([ordered]@{ name = "TradeSecretsController-$V.zip"; size = 1000; browser_download_url = "$UpRepo/releases/download/v$V/TradeSecretsController-$V.zip" },
+               [ordered]@{ name = 'SHA256SUMS.txt'; size = 99; browser_download_url = "$UpRepo/releases/download/v$V/SHA256SUMS.txt" }) }
+  foreach ($k in $Change.Keys) { $r[$k] = $Change[$k] }
+  [pscustomobject]$r | ConvertTo-Json -Depth 4
+}
+function New-UpZip([string]$V = '9.9.9', [string[]]$Entries) {
+  # A small release-like ZIP; returns @{ Path; Size; Hash }.
+  Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+  $p = Join-Path $TestRoot "up-$([guid]::NewGuid().ToString('N').Substring(0, 6)).zip"
+  if (-not $Entries) { $Entries = @("TradeSecretsController-$V/Setup.cmd", "TradeSecretsController-$V/VERSION", "TradeSecretsController-$V/ts-common.ps1") }
+  $fs = [IO.File]::Open($p, 'CreateNew'); $a = New-Object IO.Compression.ZipArchive($fs, [IO.Compression.ZipArchiveMode]::Create)
+  foreach ($e in $Entries) { $w = New-Object IO.StreamWriter($a.CreateEntry($e).Open()); $w.Write($(if ($e -like '*VERSION') { $V } else { "x $e" })); $w.Dispose() }
+  $a.Dispose(); $fs.Dispose()
+  @{ Path = $p; Size = (Get-Item $p).Length; Hash = (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant() }
+}
+function New-UpCase([string]$V = '9.9.9', [string]$Hash, [string[]]$Entries) {
+  $z = New-UpZip $V $Entries
+  $rel = ConvertFrom-TsRelease ((New-UpRelease $V) | ConvertFrom-Json); $rel.zipSize = $z.Size
+  $M.Http[$rel.sumsUrl] = "$(if ($Hash) { $Hash } else { $z.Hash })  TradeSecretsController-$V.zip`n0000000000000000000000000000000000000000000000000000000000000000  other.zip`n"
+  $M.Http[$rel.zipUrl] = $z.Path
+  @{ Rel = $rel; Zip = $z; Dest = (Join-Path $TestRoot "programs-$([guid]::NewGuid().ToString('N').Substring(0, 6))"); P = [hashtable]::Synchronized(@{ Cancel = $false }) }
+}
+Test 'update: versions compare as numbers (1.0.10 is newer than 1.0.9)' {
+  ShouldEq (Compare-TsVersion '1.0.10' '1.0.9') 1 'newer'; ShouldEq (Compare-TsVersion '1.0.3' '1.0.3') 0 'same'
+  ShouldEq (Compare-TsVersion '1.0.2' '1.0.3') -1 'older'; ShouldEq (Compare-TsVersion '2.0.0' '1.9.9') 1 'major'
+  ShouldEq (Compare-TsVersion 'unknown' '1.0.0') -1 'invalid counts as older'
+}
+Test 'update: only a stable release of this repository with its own files is accepted' {
+  $ok = ConvertFrom-TsRelease ((New-UpRelease) | ConvertFrom-Json)
+  ShouldEq $ok.version '9.9.9' 'version'; ShouldEq $ok.zipUrl "$UpRepo/releases/download/v9.9.9/TradeSecretsController-9.9.9.zip" 'zip'
+  $bad = @(
+    @{ draft = $true }, @{ prerelease = $true }, @{ tag_name = 'v9.9.9-beta' }, @{ tag_name = 'latest' }
+    @{ html_url = 'https://github.com/someone/fork/releases/tag/v9.9.9' }
+    @{ assets = @(@{ name = 'TradeSecretsController-9.9.9.zip'; size = 1000; browser_download_url = 'https://github.com/someone/fork/releases/download/v9.9.9/TradeSecretsController-9.9.9.zip' }, @{ name = 'SHA256SUMS.txt'; size = 99; browser_download_url = "$UpRepo/releases/download/v9.9.9/SHA256SUMS.txt" }) }
+    @{ assets = @(@{ name = 'TradeSecretsController-9.9.9.zip'; size = 1000; browser_download_url = "$UpRepo/releases/download/v9.9.9/TradeSecretsController-9.9.9.zip" }) }
+    @{ assets = @(@{ name = 'TradeSecretsController-9.9.9.zip'; size = 999MB; browser_download_url = "$UpRepo/releases/download/v9.9.9/TradeSecretsController-9.9.9.zip" }, @{ name = 'SHA256SUMS.txt'; size = 99; browser_download_url = "$UpRepo/releases/download/v9.9.9/SHA256SUMS.txt" }) }
+  )
+  foreach ($b in $bad) {
+    $threw = $false; try { [void](ConvertFrom-TsRelease ((New-UpRelease '9.9.9' $b) | ConvertFrom-Json)) } catch { $threw = $true }
+    Should $threw "refused: $(($b.Keys | ForEach-Object { $_ }) -join ',')"
+  }
+}
+Test 'update: a newer version is found, shown and notified once (click opens Settings > Updates)' {
+  New-Env @{}; $M.Http[$UpApi] = New-UpRelease
+  $s = Invoke-TsUpdateCheck -IfDue -Notify -Now ([datetime]'2026-12-07T10:00:00')
+  ShouldEq $s.Available.version '9.9.9' 'available'; ShouldEq (Count 'toast*update*-> tradesecretscontrol:updates') 1 'toast with link'
+  ShouldEq (Get-TsUpdateStatus).Available.version '9.9.9' 'kept for the windows'
+  [void](Invoke-TsUpdateCheck -Notify -Now ([datetime]'2026-12-08T11:00:00'))
+  ShouldEq (Count 'toast*') 1 'not notified again for the same version'
+  $M.Http[$UpApi] = New-UpRelease '9.9.10'; [void](Invoke-TsUpdateCheck -Notify -Now ([datetime]'2026-12-09T12:00:00'))
+  ShouldEq (Count 'toast*') 2 'a newer version is notified once'
+}
+Test 'update: automatic checks happen at most once a day, never when turned off, and not for the same or older version' {
+  New-Env @{}; $M.Http[$UpApi] = New-UpRelease $TsVersion
+  $s = Invoke-TsUpdateCheck -IfDue -Notify -Now ([datetime]'2026-12-07T10:00:00')
+  Should (-not $s.Available) 'same version: nothing available'; ShouldEq (Count 'toast*') 0 'no toast'
+  ShouldEq (Count 'http*') 1 'checked once'
+  [void](Invoke-TsUpdateCheck -IfDue -Notify -Now ([datetime]'2026-12-08T09:59:00')); ShouldEq (Count 'http*') 1 'not again within 24 hours'
+  [void](Invoke-TsUpdateCheck -IfDue -Notify -Now ([datetime]'2026-12-08T10:00:00')); ShouldEq (Count 'http*') 2 'again after 24 hours'
+  New-Env @{ updateNotifications = $false }; $M.Http[$UpApi] = New-UpRelease
+  [void](Invoke-TsUpdateCheck -IfDue -Notify -Now ([datetime]'2026-12-10T10:00:00')); ShouldEq (Count 'http*') 2 'off: no automatic check'
+  $s = Invoke-TsUpdateCheck -Notify -Now ([datetime]'2026-12-10T10:00:00')
+  ShouldEq $s.Available.version '9.9.9' 'Check for updates still works'; ShouldEq (Count 'toast*') 0 'off: no notification'
+}
+Test 'update: network failures, rate limits and bad answers are explained, kept quiet and retried after 6 hours' {
+  New-Env @{}
+  $M.Http[$UpApi] = { $x = New-Object Exception('GitHub request failed: NameResolutionFailure'); $x.Data['HttpStatus'] = 0; throw $x }
+  $s = Invoke-TsUpdateCheck -IfDue -Notify -Now ([datetime]'2026-12-07T10:00:00')
+  ShouldLike $s.Error "Couldn't reach GitHub*" 'offline'; ShouldEq (Count 'toast*') 0 'no toast for a failed check'
+  [void](Invoke-TsUpdateCheck -IfDue -Now ([datetime]'2026-12-07T15:59:00')); ShouldEq (Count 'http*') 1 'not retried within 6 hours'
+  $M.Http[$UpApi] = { $x = New-Object Exception('GitHub request failed: ProtocolError'); $x.Data['HttpStatus'] = 403; throw $x }
+  $s = Invoke-TsUpdateCheck -IfDue -Now ([datetime]'2026-12-07T16:00:00'); ShouldLike $s.Error '*limiting requests*' 'rate limit'
+  $M.Http[$UpApi] = '<html>not json'; $s = Invoke-TsUpdateCheck -Now ([datetime]'2026-12-07T17:00:00'); ShouldLike $s.Error "*couldn't be read*" 'invalid answer'
+  $M.Http[$UpApi] = New-UpRelease '9.9.9' @{ prerelease = $true }; $s = Invoke-TsUpdateCheck -Now ([datetime]'2026-12-07T18:00:00')
+  ShouldLike $s.Error '*not a stable release*' 'prerelease ignored'; Should (-not $s.Available) 'nothing offered'
+}
+Test 'update: download is verified, then extracted into its own folder (nothing installed)' {
+  $u = New-UpCase
+  $folder = Save-TsUpdate $u.Rel $u.P $u.Dest
+  ShouldEq $folder (Join-Path $u.Dest 'TradeSecretsController-9.9.9') 'folder'
+  Should (Test-Path (Join-Path $folder 'Setup.cmd')) 'Setup.cmd extracted'; ShouldEq $u.P.Received $u.Zip.Size 'progress reached the full size'
+  Should (-not (Get-ChildItem $u.Dest -Filter '*.download-*')) 'no leftovers'
+  ShouldLike (Get-Content (Get-TsLogFile) -Raw) "*verified version 9.9.9 (SHA-256 $($u.Zip.Hash.ToUpper()))*" 'logged with the checksum'
+  ShouldEq (Save-TsUpdate $u.Rel $u.P $u.Dest) $folder 'downloading the same version again reuses the folder'
+}
+Test 'update: a checksum mismatch deletes the download and extracts nothing' {
+  $u = New-UpCase -Hash ('0' * 64); $threw = $null
+  try { [void](Save-TsUpdate $u.Rel $u.P $u.Dest) } catch { $threw = $_.Exception.Message }
+  ShouldLike $threw "*didn't pass verification*nothing was installed*" 'explained'
+  Should (-not (Test-Path $u.Dest)) 'nothing extracted'
+  Should (-not (Get-ChildItem (Join-Path $TsRoot 'updates') -File)) 'download deleted'
+}
+Test 'update: missing checksum, incomplete or failed downloads and unsafe ZIPs are refused' {
+  $u = New-UpCase; $M.Http[$u.Rel.sumsUrl] = 'abc  other.zip'; $e = $null
+  try { [void](Save-TsUpdate $u.Rel $u.P $u.Dest) } catch { $e = $_.Exception.Message }; ShouldLike $e "*doesn't list*can't be verified*" 'no checksum'
+  $u = New-UpCase; $u.Rel.zipSize = $u.Zip.Size + 10; $e = $null
+  try { [void](Save-TsUpdate $u.Rel $u.P $u.Dest) } catch { $e = $_.Exception.Message }; ShouldLike $e '*incomplete*' 'truncated download'
+  $u = New-UpCase; $M.Http[$u.Rel.zipUrl] = { $x = New-Object Exception('GitHub request failed: Timeout'); $x.Data['HttpStatus'] = 0; throw $x }; $e = $null
+  try { [void](Save-TsUpdate $u.Rel $u.P $u.Dest) } catch { $e = $_.Exception.Message }; ShouldLike $e "Couldn't reach GitHub*" 'network failure'
+  Should (-not (Get-ChildItem (Join-Path $TsRoot 'updates') -File)) 'no partial file kept'
+  $u = New-UpCase -Entries @('TradeSecretsController-9.9.9/Setup.cmd', 'TradeSecretsController-9.9.9/../evil.txt'); $e = $null
+  try { [void](Save-TsUpdate $u.Rel $u.P $u.Dest) } catch { $e = $_.Exception.Message }; ShouldLike $e '*unexpected layout*' 'path outside the folder'
+  Should (-not (Test-Path (Join-Path $u.Dest 'evil.txt'))) 'nothing written outside'; Should (-not (Get-ChildItem $u.Dest -ErrorAction SilentlyContinue)) 'nothing extracted'
+  $u = New-UpCase; New-Item -ItemType Directory -Force (Join-Path $u.Dest 'TradeSecretsController-9.9.9') | Out-Null; $e = $null
+  try { [void](Save-TsUpdate $u.Rel $u.P $u.Dest) } catch { $e = $_.Exception.Message }; ShouldLike $e '*already exists*' 'never extracts over another folder'
+}
+Test 'update: the real downloader refuses anything but GitHub addresses' {
+  $e = $null; try { & $Real.Http 'https://example.com/x.zip' } catch { $e = $_.Exception.Message }
+  ShouldLike $e 'not a GitHub address*' 'other site'
+  $e = $null; try { & $Real.Http 'http://github.com/x' } catch { $e = $_.Exception.Message }; ShouldLike $e 'not a GitHub address*' 'plain http'
+}
+
 # ================= installer =================
 Test 'install: task definition (5-minute grid, one instance, user rights)' {
   $d = New-TsTaskDefinition 'C:\Example\controller'
@@ -722,12 +848,13 @@ function New-TsCopy([string]$Dir) {
 }
 function New-TsSandbox {
   $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
-  $box = @{ TaskPath = "\TscTest-$id\"; Dir = (Join-Path $TestRoot "inst-$id"); Lnk = (Join-Path $TestRoot "inst-$id\links") }
+  $box = @{ TaskPath = "\TscTest-$id\"; Dir = (Join-Path $TestRoot "inst-$id"); Lnk = (Join-Path $TestRoot "inst-$id\links"); LinkKey = "HKCU:\Software\TscTest-$id\tradesecretscontrol" }
   New-Item -ItemType Directory -Force $box.Lnk | Out-Null
-  $box.Env = { param($data) @{ TSC_DATA_DIR = $data; TSC_TASK_SCAN_PATH = $box.TaskPath; TSC_SHORTCUT_DIR = $box.Lnk; TSC_TEST_MODE = '1' } }.GetNewClosure()
+  $box.Env = { param($data) @{ TSC_DATA_DIR = $data; TSC_TASK_SCAN_PATH = $box.TaskPath; TSC_SHORTCUT_DIR = $box.Lnk; TSC_LINK_KEY = $box.LinkKey; TSC_TEST_MODE = '1' } }.GetNewClosure()
   $box
 }
 function Remove-TsSandbox($box) {
+  Remove-Item -LiteralPath (Split-Path $box.LinkKey) -Recurse -Force -ErrorAction SilentlyContinue
   Get-ScheduledTask -TaskPath $box.TaskPath -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
   try { $svc = New-Object -ComObject Schedule.Service; $svc.Connect(); $svc.GetFolder('\').DeleteFolder($box.TaskPath.Trim('\'), 0) } catch { }
 }
@@ -778,6 +905,9 @@ Test 'install: install, repair, update from another folder (settings carried ove
     Should (Test-Path (Join-Path $a 'config.json')) 'old copy unchanged'
     $t = @(Get-SandboxTasks $box); ShouldEq $t.Count 1 'still one task'; Should (Test-TsSameFolder (Get-TaskFolder $t[0]) $b) 'task now runs B'
     $l = @(Get-LinkFolders $box); ShouldEq $l.Count 1 'still one shortcut'; Should (Test-TsSameFolder $l[0] $b) 'shortcut now opens B'
+    $cmd = (Get-Item -LiteralPath "$($box.LinkKey)\shell\open\command").GetValue('')
+    Should (Test-TsSameFolder (Get-TsScriptFolder $cmd 'TradeSecretsControl.ps1') $b) "notification link opens B ($cmd)"; ShouldLike $cmd '*-Open Updates' 'link opens Settings > Updates'
+    Should ($cmd -notlike '*%1*') 'the link passes nothing on'; ShouldEq (Get-ItemProperty -LiteralPath $box.LinkKey).'URL Protocol' '' 'registered as a link'
 
     $r = Run-Child "& '$b\install.ps1' -Status | Out-String" $eb; ShouldEq $r.Code 0 "status: $($r.Out)"
     ShouldLike $r.Out "*This copy*$b (version $TsVersion)*" 'status: this copy and version'
@@ -794,9 +924,10 @@ Test 'install: install, repair, update from another folder (settings carried ove
 
     # Uninstall from the old copy leaves the task that runs B; uninstall from B removes it and keeps the data.
     $r = Run-Child "& '$a\uninstall.ps1'" $ea; ShouldEq $r.Code 0 "uninstall A: $($r.Out)"; ShouldLike $r.Out '*task left in place*' 'A leaves B''s task'
-    ShouldEq @(Get-SandboxTasks $box).Count 1 'task kept'
+    ShouldEq @(Get-SandboxTasks $box).Count 1 'task kept'; Should (Test-Path -LiteralPath $box.LinkKey) 'A leaves B''s notification link'
     $r = Run-Child "& '$b\uninstall.ps1'" $eb; ShouldEq $r.Code 0 "uninstall B: $($r.Out)"
     ShouldEq @(Get-SandboxTasks $box).Count 0 'task removed'; ShouldEq @(Get-ChildItem $box.Lnk).Count 0 'shortcut removed'
+    Should (-not (Test-Path -LiteralPath $box.LinkKey)) 'notification link removed'
     Should (Test-Path (Join-Path $b 'config.json')) 'data kept'
     $r = Run-Child "& '$b\uninstall.ps1' -RemoveData" $eb; ShouldEq $r.Code 0 "remove data: $($r.Out)"
     Should (-not (Test-Path (Join-Path $b 'config.json')) -and -not (Test-Path (Join-Path $b 'state.json'))) 'data removed'
@@ -866,7 +997,7 @@ if (-not $SkipUi) {
   Test 'ui: every window renders at 100/125/150 % without clipped text' {
     $out = Join-Path $TestRoot 'shots'
     $rows = & (Join-Path $Root 'tools\render-screenshots.ps1') -OutDir $out -PassThru
-    ShouldEq @($rows).Count 39 'renders'  # 13 scenarios x 3 scales
+    ShouldEq @($rows).Count 54 'renders'  # 18 scenarios x 3 scales
     $hi = @($rows | Where-Object { $_.Scenario -eq 'memory-high' })[0].MemoryTip
     ShouldLike $hi.Tip '*high from 3,000 MB, over the limit above 4,000 MB*restarts are off*' 'memory tooltip in the window'
     ShouldEq $hi.Help $hi.Tip 'screen-reader help text'; ShouldEq $hi.Duration 30000 'tooltip stays long enough to read'

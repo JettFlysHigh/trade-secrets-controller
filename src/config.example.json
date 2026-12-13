@@ -11,6 +11,7 @@
   "maxStartAttemptsPerDay": 3,
   "memoryRestartDuringSession": false,
   "memoryRestartLimitMB": 4000,
+  "updateNotifications": true,
   "extraHolidays": [],
   "extraEarlyCloses": [],
   "taskPath": "\\TradeSecretsController\\",

@@ -23,6 +23,13 @@ $hist = @(
 )
 $cfg = [ordered]@{ enabled = $true; launchAtET = '09:10'; lastLaunchAtET = '15:30'; closeAfterMinutes = 10; closeGiveUpAtET = '17:00'
   maxLaunchesPerDay = 3; maxStartAttemptsPerDay = 3; memoryRestartDuringSession = $false; memoryRestartLimitMB = 4000 }
+# Simulated update check results (update.json): up to date, and a newer version available.
+$current = ([IO.File]::ReadAllText((Join-Path $root 'src\VERSION'))).Trim(); $vv = [version]$current; $next = "$($vv.Major).$($vv.Minor).$($vv.Build + 1)"
+$rel = { param($v) @{ version = $v; page = "https://github.com/JettFlysHigh/trade-secrets-controller/releases/tag/v$v"; zipName = "TradeSecretsController-$v.zip"
+  zipUrl = "https://github.com/JettFlysHigh/trade-secrets-controller/releases/download/v$v/TradeSecretsController-$v.zip"; zipSize = 61440
+  sumsUrl = "https://github.com/JettFlysHigh/trade-secrets-controller/releases/download/v$v/SHA256SUMS.txt"; sumsSize = 99 } }
+$upToDate = @{ checkedAt = '2026-12-07T10:30:00'; nextCheckAt = '2026-12-08T10:30:00'; latest = (& $rel $current) }
+$newer = @{ checkedAt = '2026-12-07T10:30:00'; nextCheckAt = '2026-12-08T10:30:00'; latest = (& $rel $next); notified = $next }
 $scenarios = @(
   @{ name = 'before-open'; window = 'Main'; fx = @{ now = '2026-12-07T08:52:00'; running = $false }
      cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T08:50:00'; last = $hist[1]; history = @($hist[1..5]) } }
@@ -45,7 +52,13 @@ $scenarios = @(
      cfg = @{}; state = @{ day = '2026-11-27'; lastRun = '2026-11-27T11:30:00'; ownedPid = 4242; startedByScheduler = $true; launches = 1; startAttempts = 1; last = $hist[0]; history = $hist } }
   @{ name = 'memory-high'; window = 'Main'; fx = @{ now = '2026-12-07T14:20:00'; running = $true; started = $true; action = 'Waiting for Monitor Alerts'; rendererMB = 3420 }
      cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T14:20:00'; ownedPid = 4242; startedByScheduler = $true; launches = 1; startAttempts = 1; last = $hist[0]; history = $hist } }
-  @{ name = 'settings'; window = 'Settings'; fx = @{ now = '2026-12-07T10:42:00'; running = $false }; cfg = @{}; state = @{} }
+  @{ name = 'settings'; window = 'Settings'; fx = @{ now = '2026-12-07T10:42:00'; running = $false }; cfg = @{}; state = @{}; update = $upToDate }
+  @{ name = 'update-available'; window = 'Main'; fx = @{ now = '2026-12-07T10:42:00'; running = $true; started = $true; action = 'Waiting for Monitor Alerts'; rendererMB = 412 }
+     cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T10:40:00'; ownedPid = 4242; startedByScheduler = $true; launches = 1; startAttempts = 1; last = $hist[0]; history = $hist }; update = $newer }
+  @{ name = 'settings-update'; window = 'Settings'; fx = @{ now = '2026-12-07T10:42:00'; running = $false }; cfg = @{}; state = @{}; update = $newer }
+  @{ name = 'settings-downloading'; window = 'Settings'; fx = @{ now = '2026-12-07T10:42:00'; running = $false; update = @{ phase = 'downloading'; received = 27648; total = 61440 } }; cfg = @{}; state = @{}; update = $newer }
+  @{ name = 'settings-verified'; window = 'Settings'; fx = @{ now = '2026-12-07T10:42:00'; running = $false; update = @{ phase = 'ready'; folder = 'C:\Apps\TradeSecretsController' } }; cfg = @{}; state = @{}; update = $newer }
+  @{ name = 'settings-failed'; window = 'Settings'; fx = @{ now = '2026-12-07T10:42:00'; running = $false; update = @{ phase = 'failed'; error = "The download didn't pass verification: its SHA-256 checksum doesn't match the one published with the release. It was deleted and nothing was installed." } }; cfg = @{}; state = @{}; update = $newer }
   # checkOnly: rendered for the clipping check but not saved, since the window shows real local folder paths.
   @{ name = 'details'; window = 'Details'; checkOnly = $true; fx = @{ now = '2026-12-07T10:42:00'; running = $true; started = $true; action = 'Waiting for Monitor Alerts'; rendererMB = 412 }
      cfg = @{}; state = @{ day = '2026-12-07'; lastRun = '2026-12-07T10:40:00'; ownedPid = 4242; startedByScheduler = $true; launches = 1; startAttempts = 1; last = $hist[0]; history = $hist } }
@@ -58,7 +71,8 @@ try {
     $c = [ordered]@{}; foreach ($k in $cfg.Keys) { $c[$k] = $cfg[$k] }; foreach ($k in $sc.cfg.Keys) { $c[$k] = $sc.cfg[$k] }
     $c | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $dir 'config.json')
     $sc.state | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $dir 'state.json')
-    $sc.fx | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $dir 'fixture.json')
+    $sc.fx | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $dir 'fixture.json')
+    if ($sc.update) { $sc.update | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $dir 'update.json') }
     foreach ($scale in $Scales) {
       $suffix = if ($scale -eq 1) { '' } else { '@' + [int]($scale * 100) }
       $out = if ($scale -eq 1 -and -not $sc.checkOnly) { Join-Path $OutDir "$($sc.name).png" } else { Join-Path $scratch "$($sc.name)$suffix.png" }

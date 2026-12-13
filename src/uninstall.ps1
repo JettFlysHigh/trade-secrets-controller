@@ -39,19 +39,28 @@ foreach ($l in @(Find-TsShortcuts)) {
   else { "shortcut left in place (it opens the copy in $($l.Folder)): $($l.Path)" }
 }
 
+# The notification link, if it opens this copy.
+$lk = Get-TsLinkKey
+if ($lk -and (Test-Path -LiteralPath "$lk\shell\open\command")) {
+  $cmd = "$((Get-Item -LiteralPath "$lk\shell\open\command").GetValue(''))"
+  $dir = Get-TsScriptFolder $cmd 'TradeSecretsControl.ps1'
+  if ($dir -and (Test-TsSameFolder $dir $PSScriptRoot)) { Remove-Item -LiteralPath $lk -Recurse -Force; 'notification link removed' }
+}
+
 if (-not $RemoveData) { "Settings and activity log kept in $TsRoot"; return }
 if ($keptFor -and -not (Test-TsSameFolder $TsRoot $PSScriptRoot)) {
   "Data NOT removed: the copy in $keptFor still uses $TsRoot. Uninstall that copy with -RemoveData instead."; return
 }
 # Only the controller's own files; the folder itself goes only if nothing else is left in it (and never the scripts).
 $log = Get-TsLogFile
-foreach ($f in @('config.json', 'state.json', 'controller.log', 'controller.log.old', 'last-error.txt', 'last-action.txt' | ForEach-Object { Join-Path $TsRoot $_ })) {
+foreach ($f in @('config.json', 'state.json', 'controller.log', 'controller.log.old', 'last-error.txt', 'last-action.txt', 'update.json', 'open-settings.txt' | ForEach-Object { Join-Path $TsRoot $_ })) {
   if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force; "removed $f" }
 }
 # A custom log (settings: logFile) is removed only when it is inside the data folder; elsewhere it is left for you.
 if ($log -and (Test-Path -LiteralPath $log)) {
   if ((Test-TsSameFolder (Split-Path $log) $TsRoot)) { Remove-Item -LiteralPath $log -Force; "removed $log" } else { "custom activity log kept: $log" }
 }
+$ud = Join-Path $TsRoot 'updates'; if (Test-Path -LiteralPath $ud) { Remove-Item -LiteralPath $ud -Recurse -Force; "removed $ud" }
 Get-ChildItem -LiteralPath $TsRoot -Filter '*.json.*.tmp' -File -ErrorAction SilentlyContinue | Remove-Item -Force
 if (-not (Test-TsSameFolder $TsRoot $PSScriptRoot) -and -not (Get-ChildItem -LiteralPath $TsRoot -Force -ErrorAction SilentlyContinue)) {
   Remove-Item -LiteralPath $TsRoot -Force; "removed the empty data folder $TsRoot"
