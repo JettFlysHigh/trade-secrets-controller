@@ -914,7 +914,7 @@ $(& $row 'GiveUp' 'Shutdown deadline' $tipDeadline "<ComboBox x:Name=`"GiveUp`" 
         </Button>
         <Button x:Name="UpdNotes" Style="{StaticResource Quiet}" Height="28" FontSize="11.5" Margin="-14,0,0,0" AutomationProperties.Name="Open the latest release"
           ToolTip="Release notes, downloads and SHA-256 checksums, to check or download it yourself">
-          <TextBlock Text="Latest release" VerticalAlignment="Center"/>
+          <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" FontSize="11.5" Text="&#xE8EC;" Margin="0,1,6,0" VerticalAlignment="Center"/><TextBlock Text="Latest release" VerticalAlignment="Center"/></StackPanel>
         </Button>
       </StackPanel>
     </Grid>
