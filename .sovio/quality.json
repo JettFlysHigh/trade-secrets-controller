@@ -55,12 +55,32 @@
       "why": "These install a scheduled task and start or stop the trading bot on the user's PC: a mistake can run it at the wrong time or leave it running. Owner decision."
     },
     {
+      "id": "scheduling-code-added",
+      "level": "C",
+      "kind": "added-pattern",
+      "globs": [
+        "src/**"
+      ],
+      "pattern": "ScheduledTask|RunLevel|LogonType|schtasks|Invoke-TsLaunch|Assert-TsLive|Start-Process|Stop-Process",
+      "why": "The scheduled task (its action, trigger, run level and account) and the code that starts or stops the trading app decide what runs on the user's PC and when: changing them is an owner decision wherever the code lives."
+    },
+    {
+      "id": "scheduling-code-removed",
+      "level": "C",
+      "kind": "removed-pattern",
+      "globs": [
+        "src/**"
+      ],
+      "pattern": "ScheduledTask|RunLevel|LogonType|schtasks|Invoke-TsLaunch|Assert-TsLive|Start-Process|Stop-Process",
+      "why": "The scheduled task (its action, trigger, run level and account) and the code that starts or stops the trading app decide what runs on the user's PC and when: changing them is an owner decision wherever the code lives."
+    },
+    {
       "id": "controller-behaviour",
       "level": "B",
       "kind": "path",
       "globs": [
         "src/**",
-        "tools/**"
+        "tools/lint.ps1"
       ],
       "why": "The control window and shared helpers decide when the bot runs: an independent review checks behaviour changes."
     },
