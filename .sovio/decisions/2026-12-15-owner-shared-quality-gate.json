@@ -1,0 +1,21 @@
+{
+  "fingerprint": "09bcb7e5a60c7591a809fc35f954936089435cae44111b569761d49a809d0b4d",
+  "finding_ids": [
+    "security-configuration:.github/workflows/sovio-quality.yml",
+    "security-configuration:.repo-check.json",
+    "security-configuration:scripts/sovio-quality.mjs"
+  ],
+  "question": "Adopt the shared Sovio quality gate (v2.0.0) in this repository, with the gate script and its workflow at owner level?",
+  "what": "This PR replaces or adds scripts/sovio-quality.mjs with the shared copy and its workflow; the trusted job writes its report under RUNNER_TEMP. Findings: security-configuration:.github/workflows/sovio-quality.yml, security-configuration:.repo-check.json, security-configuration:scripts/sovio-quality.mjs",
+  "why": "Owner-approved 2026-12-15: one authoritative gate across all applicable repositories instead of three diverging copies, and review levels in the website, the controller and the standards repository.",
+  "if_nothing": "The copies keep drifting; the website, controller and standards repository have no review levels.",
+  "recommendation": "Approve (the owner's own instruction).",
+  "alternatives": "Keep per-repository copies (the previous state).",
+  "cost": "None (GitHub-hosted minutes for the new repositories).",
+  "risks": "A gate bug now affects every repository at once: mitigated by engine tests in the source repository, each repository running its own gate tests, the trusted job always running the base branch copy, and the version stamp the audit checks.",
+  "reversible": "Yes: revert the PR; the previous copy is in git history.",
+  "evidence": "scenario check: a RunLevel change in ts-common.ps1 is C; CI Lint, tests and package (Windows PowerShell 5.1), CodeQL, gitleaks: pass",
+  "approved_by": "owner (chat, 2026-12-15)",
+  "quote": "I approve fixing gaps 1, 2 and 3. * Establish a single authoritative version of the quality gate script in sovio-engineering-standards. * Integrate it into our existing secure project initialization and update processes. ... * Update the three repositories that already have the quality gate to use the shared version, preserving their existing protections. * Add the quality gate to sovio-io, trade-secrets-controller, and sovio-engineering-standards. ... Follow existing security approval requirements and independent review procedures.",
+  "recorded_by": "claude (coordinating session), transcribed from the owner's own chat message. Record files are unauthenticated; the owner's security-config-reviewed label and merge are the binding confirmation."
+}

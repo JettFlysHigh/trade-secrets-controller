@@ -2,5 +2,6 @@
   "public": true,
   "allowEmails": [],
   "allowUsernames": [],
-  "ignorePaths": []
+  "ignorePaths": [],
+  "quality": true
 }

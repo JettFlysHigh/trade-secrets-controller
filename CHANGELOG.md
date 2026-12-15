@@ -9,6 +9,10 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 
 ## [Unreleased]
 
+### Security
+- Pull requests now pass the shared Sovio quality gate (review levels A/B/C from sovio-engineering-standards), with
+  rules for this repository's real risks in `.sovio/quality.json`.
+
 ## [1.1.2] - 2026-12-12
 
 ### Changed
