@@ -29,11 +29,12 @@ concurrency:
   cancel-in-progress: true
 
 # Runner: GitHub-hosted by default. A repository served by Sovio's self-hosted runner pools sets the repository variable
-# QUALITY_RUNS_ON (for example ["self-hosted","sovio-trusted"]) after it is onboarded there.
+# QUALITY_RUNS_ON (for example ["self-hosted","sovio-trusted"]) after it is onboarded there; it applies to the trusted run only.
 jobs:
   gate:
     name: ${{ github.event_name == 'pull_request_target' && 'Sovio quality gate (trusted)' || 'Sovio quality gate' }}
-    runs-on: ${{ fromJSON(vars.QUALITY_RUNS_ON || '["ubuntu-24.04"]') }}
+    # Only the trusted run may use a configured pool; the preview run (which may execute a PR's own copy) stays hosted.
+    runs-on: ${{ fromJSON(github.event_name == 'pull_request_target' && vars.QUALITY_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -44,6 +45,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
+          package-manager-cache: false   # never read or cache the PR's package files
       - name: Use the base branch's gate script (a PR cannot weaken the code that judges it)
         env:
           BASE: ${{ github.event.pull_request.base.ref }}
@@ -71,11 +73,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: node "$RUNNER_TEMP/sovio-quality.mjs" check --base "origin/${BASE}" --head "${HEAD_SHA}" --report sovio-quality-report.md --github-reviews "$RUNNER_TEMP/github-reviews.json" --pr-author "${AUTHOR}"
+        run: node "$RUNNER_TEMP/sovio-quality.mjs" check --base "origin/${BASE}" --head "${HEAD_SHA}" --report "$RUNNER_TEMP/sovio-quality-report.md" --github-reviews "$RUNNER_TEMP/github-reviews.json" --pr-author "${AUTHOR}"
       - name: Keep the change-impact report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sovio-quality-report-${{ github.event_name }}
-          path: sovio-quality-report.md
+          path: ${{ runner.temp }}/sovio-quality-report.md   # outside the PR checkout: a PR cannot plant a symlink there
           if-no-files-found: ignore

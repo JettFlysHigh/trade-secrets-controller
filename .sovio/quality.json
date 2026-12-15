@@ -25,7 +25,9 @@
         ".github/workflows/release.yml",
         "tools/package.ps1",
         "tools/prepare-release.ps1",
-        "src/MANIFEST.txt"
+        "src/MANIFEST.txt",
+        "scripts/sovio-quality.mjs",
+        ".github/workflows/ci.yml"
       ],
       "why": "The checks that keep secrets and private data out of the repository, and the gate itself, are owner decisions."
     },
@@ -68,7 +70,6 @@
       "kind": "path",
       "globs": [
         ".sovio/quality.json",
-        "scripts/sovio-quality.mjs",
         ".gitattributes",
         "**/.gitattributes"
       ],
@@ -113,6 +114,15 @@
         "tests/**"
       ],
       "why": "Removing tests needs an independent review."
+    },
+    {
+      "id": "test-script",
+      "level": "B",
+      "kind": "path",
+      "globs": [
+        "tests/run-tests.ps1"
+      ],
+      "why": "The test runner decides which tests CI runs: dropping one needs an independent review."
     }
   ],
   "capabilities": [],
