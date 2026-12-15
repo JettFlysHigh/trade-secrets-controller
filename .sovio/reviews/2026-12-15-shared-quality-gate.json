@@ -1,0 +1,55 @@
+{
+  "fingerprint": "09bcb7e5a60c7591a809fc35f954936089435cae44111b569761d49a809d0b4d",
+  "base": "origin/main",
+  "reviewer": "independent-agent",
+  "reviewer_kind": "claude-subagent",
+  "verdict": "approve",
+  "summary": "Adopts the shared gate (byte-identical script, standard workflow, quality: true, CLAUDE.md and CHANGELOG lines). C: secrets, security configuration (gate, workflows ci/release, baseline, packaging scripts, MANIFEST), install/uninstall/scheduler entry points, and any added or removed src/** line that defines the scheduled task or starts or stops the app. B: other controller logic (including the idle checks before a stop) and tools/lint.ps1, gate config, workflows, agent rules, tests. A: other dev tools and docs.",
+  "checked": [
+    "gate copy byte-identical to the source at c42e9ad",
+    "workflow identical to checks/sovio-quality.yml and safe (base gate, no PR code, read-only, report under RUNNER_TEMP, no package cache, pool only for the trusted run)",
+    "gate script is C",
+    "path globs match existing files; controller-behaviour matches src/** and tools/lint.ps1 only",
+    "scheduling patterns evaluated against the real New-TsTaskDefinition: catch lines 1205 and 1213-1221, Invoke-TsLaunch and Assert-TsLive",
+    "no duplicate rule ids"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "nit",
+      "status": "open",
+      "issue": "The scheduling patterns miss the three variable lines that pick the program path ($ps, $conhost, $headless, src/ts-common.ps1:1209-1212); a change there is Level B (independent review), not C. Fix later: add powershell\\.exe|conhost to both patterns."
+    }
+  ],
+  "tests_run": [
+    "scenario check: a RunLevel change in ts-common.ps1 is C; CI Lint, tests and package (Windows PowerShell 5.1), CodeQL, gitleaks: pass"
+  ],
+  "not_run": [
+    "live GitHub rulesets (verified after merge)",
+    "production deployment"
+  ],
+  "supersedes": [],
+  "head": "d437945",
+  "authenticated": false,
+  "provenance_note": "NOT authenticated: a record file written from a Claude subagent review, not a GitHub review and not a human review",
+  "rounds": [
+    {
+      "round": 2,
+      "head": "30f9a4f",
+      "verdict": "request_changes",
+      "note": "task definition and launch code in ts-common.ps1 only B"
+    },
+    {
+      "round": 3,
+      "head": "9407e1a",
+      "verdict": "request_changes",
+      "note": "task arguments and limits missed by the pattern"
+    },
+    {
+      "round": 4,
+      "head": "d437945",
+      "verdict": "approve",
+      "note": ""
+    }
+  ]
+}
