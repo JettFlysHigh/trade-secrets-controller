@@ -61,8 +61,8 @@
       "globs": [
         "src/**"
       ],
-      "pattern": "ScheduledTask|RunLevel|LogonType|schtasks|Invoke-TsLaunch|Assert-TsLive|Start-Process|Stop-Process",
-      "why": "The scheduled task (its action, trigger, run level and account) and the code that starts or stops the trading app decide what runs on the user's PC and when: changing them is an owner decision wherever the code lives."
+      "pattern": "ScheduledTask|RunLevel|LogonType|schtasks|New-TsTaskDefinition|tickArgs|uiArgs|ExecutionTimeLimit|MultipleInstances|RepetitionInterval|Invoke-TsLaunch|Assert-TsLive|Start-Process|Stop-Process",
+      "why": "The scheduled task's definition (what it runs, its trigger, limits, run level and account) and the calls that start or stop the trading app are owner decisions wherever they appear. Line rules cannot see whole function bodies: other controller logic, including the idle checks before a stop, is Level B (independent review)."
     },
     {
       "id": "scheduling-code-removed",
@@ -71,8 +71,8 @@
       "globs": [
         "src/**"
       ],
-      "pattern": "ScheduledTask|RunLevel|LogonType|schtasks|Invoke-TsLaunch|Assert-TsLive|Start-Process|Stop-Process",
-      "why": "The scheduled task (its action, trigger, run level and account) and the code that starts or stops the trading app decide what runs on the user's PC and when: changing them is an owner decision wherever the code lives."
+      "pattern": "ScheduledTask|RunLevel|LogonType|schtasks|New-TsTaskDefinition|tickArgs|uiArgs|ExecutionTimeLimit|MultipleInstances|RepetitionInterval|Invoke-TsLaunch|Assert-TsLive|Start-Process|Stop-Process",
+      "why": "The scheduled task's definition (what it runs, its trigger, limits, run level and account) and the calls that start or stop the trading app are owner decisions wherever they appear. Line rules cannot see whole function bodies: other controller logic, including the idle checks before a stop, is Level B (independent review)."
     },
     {
       "id": "controller-behaviour",
