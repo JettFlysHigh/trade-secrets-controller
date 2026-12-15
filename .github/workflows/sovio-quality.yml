@@ -1,0 +1,81 @@
+# Sovio Decision & Quality gate (sovio-engineering-standards docs/sovio-decision-quality-standard.md; this file's source is
+# that repository's checks/sovio-quality.yml): classifies every PR as Level A (automatic),
+# B (needs an independent review pinned to the exact diff) or C (needs an owner decision record), protects the
+# capability baseline in .sovio/quality.json and writes the change-impact report to the job summary.
+#
+# Two runs of the same job:
+# - "Sovio quality gate (trusted)" - pull_request_target: GitHub runs the workflow file from the BASE branch, so a PR
+#   cannot edit this file to skip or fake the check. MAKE THIS ONE THE REQUIRED STATUS CHECK on the default branch.
+#   Safe by construction: it checks out the PR's commits only as git data and runs the BASE branch's copy of the gate
+#   script; nothing from the PR is executed, nothing is installed, the token is read-only, no secrets are used.
+# - "Sovio quality gate" - pull_request: runs the PR's own copy of this file. Kept for the bootstrap (before this file is
+#   on the base branch, pull_request_target has nothing to run) and as a preview; it is NOT tamper-proof.
+# GitHub reviews (approvals by someone other than the PR author on the head commit) are read with the job token and
+# count as authenticated independent reviews. Re-run the trusted job after a GitHub review is submitted.
+name: Sovio quality gate
+
+on:
+  pull_request:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: sovio-quality-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# Runner: GitHub-hosted by default. A repository served by Sovio's self-hosted runner pools sets the repository variable
+# QUALITY_RUNS_ON (for example ["self-hosted","sovio-trusted"]) after it is onboarded there.
+jobs:
+  gate:
+    name: ${{ github.event_name == 'pull_request_target' && 'Sovio quality gate (trusted)' || 'Sovio quality gate' }}
+    runs-on: ${{ fromJSON(vars.QUALITY_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+      - name: Use the base branch's gate script (a PR cannot weaken the code that judges it)
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if git show "origin/${BASE}:scripts/sovio-quality.mjs" > "$RUNNER_TEMP/sovio-quality.mjs" 2>/dev/null; then
+            echo "gate: the base branch's copy"
+          elif [ "$EVENT" = "pull_request" ]; then
+            cp scripts/sovio-quality.mjs "$RUNNER_TEMP/sovio-quality.mjs"
+            echo "gate: bootstrap - not on the base branch yet, using this PR's copy (reported in the summary)"
+            echo "> **Bootstrap:** the gate script is not on \`${BASE}\` yet, so this run used the PR's own copy." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "the trusted run needs the gate script on ${BASE}"; exit 1
+          fi
+      - name: Read the PR's GitHub reviews (authenticated; read-only token)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail   # a failing API call must fail the job, never yield an empty review list
+          gh api "repos/${REPO}/pulls/${PR}/reviews" --paginate --jq '.[]' | jq -s '.' > "$RUNNER_TEMP/github-reviews.json"
+      - name: Classify the change and check its evidence
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: node "$RUNNER_TEMP/sovio-quality.mjs" check --base "origin/${BASE}" --head "${HEAD_SHA}" --report sovio-quality-report.md --github-reviews "$RUNNER_TEMP/github-reviews.json" --pr-author "${AUTHOR}"
+      - name: Keep the change-impact report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sovio-quality-report-${{ github.event_name }}
+          path: sovio-quality-report.md
+          if-no-files-found: ignore
