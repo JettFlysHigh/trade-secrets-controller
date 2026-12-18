@@ -5,6 +5,9 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 `## [Unreleased]` lists changes on `main` that are not in a release yet; [`src/VERSION`](src/VERSION) holds the version
+
+### Changed
+- Agent instructions are provider-neutral: the project rules moved from `CLAUDE.md` to `AGENTS.md` (read by Codex and other agents; Claude Code imports it), with the generated shared-standards block from sovio-engineering-standards at its end.
 they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## [Unreleased]
