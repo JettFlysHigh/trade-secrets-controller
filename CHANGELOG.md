@@ -13,6 +13,8 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 - `CLAUDE.md`: AI assistant instructions are no longer kept in this repository.
 
 ### Security
+- Baseline privacy check 1.2.0: CI fails if AI assistant configuration or instruction files are added to this
+  public repository, and the check runs in public mode whenever GitHub reports the repository as public.
 - Pull requests now pass the shared Sovio quality gate (review levels A/B/C from sovio-engineering-standards), with
   rules for this repository's real risks in `.sovio/quality.json`.
 

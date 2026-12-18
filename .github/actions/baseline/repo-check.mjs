@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // repo-check: lightweight privacy and release check for any repository (Node 20+, no dependencies).
-// Source of truth: claude-secure-starter/checks/repo-check.mjs. Public repositories carry a pinned copy (see
+// Source of truth: sovio-engineering-standards/checks/repo-check.mjs. Public repositories carry a pinned copy (see
 // checks/README.md); keep REPO_CHECK_VERSION in step so a stale copy is easy to spot.
 //
 //   node repo-check.mjs                       # tracked files: sensitive files, personal paths/e-mails, account numbers
@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const REPO_CHECK_VERSION = '1.1.0';
+export const REPO_CHECK_VERSION = '1.2.0';
 
 const PERSONAL_DOMAINS = /@(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|gmx|proton|protonmail|pm|zoho|yandex|mail)\.[a-z.]{2,6}\b/i;
 const EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
@@ -137,8 +137,25 @@ export function checkPackage(pkg, cfg, out) {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-check-'));
     try { execFileSync('unzip', ['-q', pkg, '-d', dir], {stdio: 'ignore'}); } catch { execFileSync('tar', ['-xf', pkg, '-C', dir], {stdio: 'ignore'}); }
   }
-  checkFiles(dir, walk(dir), {...cfg, ignorePaths: []}, out);
+  const files = walk(dir);
+  checkFiles(dir, files, {...cfg, ignorePaths: []}, out);
+  if (cfg.public) checkAiFiles(files, cfg, out);
   return dir;
+}
+
+// AI agent configuration and instructions (owner decision 2026-12-18): a public repository holds none of them. Its
+// private project instructions live in sovio-engineering-standards projects/<name>/ and reach agents from there.
+// "allowFiles" in .repo-check.json can list a reviewed exception (exact path).
+// At any depth (a package usually has one top folder; agents read nested files too). Instruction file names are matched
+// case-sensitively as the agents spell them, so ordinary docs such as docs/agents.md are not caught; tool folders and
+// dotfiles case-insensitively.
+const AI_NAMES = /(^|\/)(CLAUDE(\.local)?\.md|AGENTS(\.override)?\.md|GEMINI\.md)$/;
+const AI_DOT = /(^|\/)(\.cursorrules|\.windsurfrules|\.clinerules|\.aider[^/]*|\.mcp\.json)$|(^|\/)(\.claude|\.agents|\.codex|\.cursor|\.gemini|\.windsurf|\.clinerules|\.roo|\.continue|\.junie)\/|^\.github\/(copilot-instructions\.md$|instructions\/|prompts\/|chatmodes\/)|^\.sovio\/handoffs\//i;
+export const AI_PATH = {test: (f) => AI_NAMES.test(f) || AI_DOT.test(f)};
+export function checkAiFiles(files, cfg, out) {
+  for (const f of files) {
+    if (AI_PATH.test(f.replace(/\\/g, '/')) && !cfg.allowFiles.includes(f)) out.push({rule: 'ai-config-public', at: f, msg: 'AI agent configuration or instructions in a public repository: remove it (private project instructions belong in sovio-engineering-standards projects/<name>/)'});
+  }
 }
 
 export function run(argv, cwd = process.cwd()) {
@@ -158,6 +175,7 @@ export function run(argv, cwd = process.cwd()) {
     checkFiles(root, files, cfg, out);
     const range = arg('--range');
     if (range) checkCommits(root, range, cfg, out);
+    if (cfg.public) checkAiFiles(files, cfg, out);
     if (cfg.public && cfg.license !== 'not-intended' && !files.some((f) => /^(LICEN[CS]E|COPYING)(\.(md|txt))?$/i.test(f))) out.push({rule: 'license', at: '.', msg: 'public repository without a LICENSE file (add one, or set "license": "not-intended")'});
   }
   // Personal e-mail addresses in the CONTENT of a private repository (contact pages, configs) are warnings; they fail
@@ -175,6 +193,6 @@ export function run(argv, cwd = process.cwd()) {
   return errors.length ? 1 : 0;
 }
 
-if (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/').replace(/^(?=[A-Za-z]:)/, '/')}` || process.argv[1]?.endsWith('repo-check.mjs')) {
+if (process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/').replace(/^(?=[A-Za-z]:)/, '/')}` || process.argv[1]?.endsWith('repo-check.mjs')) {
   try { process.exitCode = run(process.argv.slice(2)); } catch (e) { console.error(`repo-check error: ${e.message}`); process.exitCode = 2; }
 }
