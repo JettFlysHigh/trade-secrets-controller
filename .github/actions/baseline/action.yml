@@ -68,13 +68,16 @@ runs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         BEFORE: ${{ github.event.before }}
         PUBLIC: ${{ inputs.public }}
+        REPO_PRIVATE: ${{ github.event.repository.private }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
         set -euo pipefail
         if [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "pull_request_target" ]; then range="$BASE_SHA..$HEAD_SHA"
         elif [ -n "${BEFORE:-}" ] && ! echo "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then range="$BEFORE..HEAD"
         else range="origin/${DEFAULT_BRANCH:-main}..HEAD"; fi
-        args=(--range "$range"); [ "$PUBLIC" = "true" ] && args+=(--public)
+        args=(--range "$range")
+        # public by the input, or by GitHub itself: a repository made public later is checked as public at once
+        if [ "$PUBLIC" = "true" ] || [ "${REPO_PRIVATE:-}" = "false" ]; then args+=(--public); fi
         node "$GITHUB_ACTION_PATH/repo-check.mjs" "${args[@]}"
     - name: Dependencies (osv-scanner on lockfiles)
       if: ${{ !cancelled() && inputs.osv == 'true' }}
@@ -91,7 +94,10 @@ runs:
       env:
         PKG: ${{ inputs.package }}
         SUMS: ${{ inputs.sums }}
+        PUBLIC: ${{ inputs.public }}
+        REPO_PRIVATE: ${{ github.event.repository.private }}
       run: |
         set -euo pipefail
         args=(--package "$PKG"); [ -n "$SUMS" ] && args+=(--sums "$SUMS")
+        if [ "$PUBLIC" = "true" ] || [ "${REPO_PRIVATE:-}" = "false" ]; then args+=(--public); fi
         node "$GITHUB_ACTION_PATH/repo-check.mjs" "${args[@]}"
