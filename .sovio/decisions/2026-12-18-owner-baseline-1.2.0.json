@@ -1,0 +1,20 @@
+{
+  "fingerprint": "c01a815cefa977a0b4298f66eaf4c6072a430dcbcf1bc28b10ca502ee639a9ae",
+  "finding_ids": [
+    "security-configuration:.github/actions/baseline/action.yml",
+    "security-configuration:.github/actions/baseline/repo-check.mjs"
+  ],
+  "question": "Update the baseline privacy check to 1.2.0 so that CI fails if AI assistant configuration or instruction files are added to this public repository?",
+  "what": "The vendored baseline action and repo-check script are replaced with the 1.2.0 copies: a new ai-config-public rule for public repositories, and public mode whenever GitHub reports the repository as public. Findings: security-configuration:.github/actions/baseline/action.yml, security-configuration:.github/actions/baseline/repo-check.mjs",
+  "why": "The owner decided that public repositories hold no AI configuration or instructions, enforced automatically.",
+  "if_nothing": "Nothing in CI would stop such files from being added again.",
+  "recommendation": "Approve (the owner's own instruction).",
+  "alternatives": "Keep 1.1.0 and rely on manual review.",
+  "cost": "None.",
+  "risks": "Only adds checks; repo-check 1.2.0 --public runs clean on this repository.",
+  "reversible": "Yes: revert the pull request.",
+  "evidence": "repo-check 1.2.0 --public: clean on this branch; independent review record for this diff.",
+  "approved_by": "owner (chat, 2026-12-18)",
+  "quote": "Correct the existing project initialization, secure starter, portability tooling and audits so this cannot happen again. Public repositories must automatically receive the correct treatment. ... Verify that automated checks prevent future accidental publication of private AI configuration and internal instructions.",
+  "recorded_by": "transcribed from the owner's own chat message; record files are unauthenticated, the owner's instruction and branch protection are the binding confirmation."
+}
