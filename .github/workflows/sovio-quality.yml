@@ -76,7 +76,7 @@ jobs:
         run: node "$RUNNER_TEMP/sovio-quality.mjs" check --base "origin/${BASE}" --head "${HEAD_SHA}" --report "$RUNNER_TEMP/sovio-quality-report.md" --github-reviews "$RUNNER_TEMP/github-reviews.json" --pr-author "${AUTHOR}"
       - name: Keep the change-impact report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sovio-quality-report-${{ github.event_name }}
           path: ${{ runner.temp }}/sovio-quality-report.md   # outside the PR checkout: a PR cannot plant a symlink there
