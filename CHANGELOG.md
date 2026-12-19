@@ -13,7 +13,7 @@ they will be released as. How a release is made: [docs/RELEASING.md](docs/RELEAS
 - Internal development files that aren't part of the project. The app and its tests are unchanged.
 
 ### Security
-- Baseline privacy check 1.2.0: CI also fails if internal configuration files are added, and the check runs in public
+- Baseline privacy check 1.2.0: CI also fails if AI assistant configuration or instruction files are added, and runs in public
   mode whenever GitHub reports the repository as public.
 
 ## [1.1.2] - 2026-12-12
