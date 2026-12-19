@@ -40,8 +40,7 @@ Implementation notes for developers and reviewers. The user-facing summary of ea
 - Tests: 16 new (open-not-started start, its limits and latest start time, already running, stopping a self-started
   bot, opening/closing before the session, a manual Start bot before the session, a close after reopening following a
   PC restart, a crash after the latest start time, resuming on an override day and its refusals, two windows not
-  started, log de-duplication, dry run, the control window being read-only, the scroll bar). An independent review of
-  the change found no way for Start to be pressed when it shouldn't; its other findings are fixed above.
+  started, log de-duplication, dry run, the control window being read-only, the scroll bar).
 
 ## 1.1.1 - 2026-12-12
 
@@ -164,7 +163,7 @@ Pull request #11 (start/stop fix), #10 (README), #9 and earlier (CI).
 - Tests: the mocked button press now uses the real helpers; new tests cover the two-process layout, a separate second
   copy, an unreadable process table, a reused process id and a foreign status listener (90 tests).
 - Verified against the real app with the market closed: open, Start (verified), Stop and close; also from a closed app.
-  Not tested live: a genuine second copy (unsafe with a trading bot; covered by tests). Independent AI code review.
+  Not tested live: a genuine second copy (unsafe with a trading bot; covered by tests).
 
 ### Setup message
 - `install.ps1` no longer prints the "turn on automatic scheduling" hint when an update kept scheduling on.

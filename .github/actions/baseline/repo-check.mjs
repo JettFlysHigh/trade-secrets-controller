@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // repo-check: lightweight privacy and release check for any repository (Node 20+, no dependencies).
-// Source of truth: sovio-engineering-standards/checks/repo-check.mjs. Public repositories carry a pinned copy (see
-// checks/README.md); keep REPO_CHECK_VERSION in step so a stale copy is easy to spot.
+// Shared check: repositories carry a pinned copy and never edit it there. REPO_CHECK_VERSION changes with every change in
+// behaviour, so a stale copy is easy to spot.
 //
 //   node repo-check.mjs                       # tracked files: sensitive files, personal paths/e-mails, account numbers
 //   node repo-check.mjs --range A..B          # also: author/committer e-mails of the commits in A..B (new commits only)
@@ -143,8 +143,7 @@ export function checkPackage(pkg, cfg, out) {
   return dir;
 }
 
-// AI agent configuration and instructions (owner decision 2026-12-18): a public repository holds none of them. Its
-// private project instructions live in sovio-engineering-standards projects/<name>/ and reach agents from there.
+// AI agent configuration and instructions: a public repository holds none of them.
 // "allowFiles" in .repo-check.json can list a reviewed exception (exact path).
 // At any depth (a package usually has one top folder; agents read nested files too). Instruction file names are matched
 // case-sensitively as the agents spell them, so ordinary docs such as docs/agents.md are not caught; tool folders and
@@ -154,7 +153,7 @@ const AI_DOT = /(^|\/)(\.cursorrules|\.windsurfrules|\.clinerules|\.aider[^/]*|\
 export const AI_PATH = {test: (f) => AI_NAMES.test(f) || AI_DOT.test(f)};
 export function checkAiFiles(files, cfg, out) {
   for (const f of files) {
-    if (AI_PATH.test(f.replace(/\\/g, '/')) && !cfg.allowFiles.includes(f)) out.push({rule: 'ai-config-public', at: f, msg: 'AI agent configuration or instructions in a public repository: remove it (private project instructions belong in sovio-engineering-standards projects/<name>/)'});
+    if (AI_PATH.test(f.replace(/\\/g, '/')) && !cfg.allowFiles.includes(f)) out.push({rule: 'ai-config-public', at: f, msg: 'AI agent configuration or instructions in a public repository: remove it'});
   }
 }
 
